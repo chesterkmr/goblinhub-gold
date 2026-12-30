@@ -1,0 +1,12 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+  <!-- This file is the same in all GoblinHub addons that have it.
+
+       The fonts of our windows. Letters, color and shadow come from the font of the game that each one inherits. None is
+       marked canBeUserScaled, so the game's Text Scale leaves their height alone. ns.applyTextSize in Core.lua sets
+       it. -->
+  <Font name="GoblinHubGoldFontNormal" inherits="GameFontNormal" virtual="true"/>
+  <Font name="GoblinHubGoldFontHighlight" inherits="GameFontHighlight" virtual="true"/>
+  <Font name="GoblinHubGoldFontHighlightSmall" inherits="GameFontHighlightSmall" virtual="true"/>
+  <Font name="GoblinHubGoldFontDisable" inherits="GameFontDisable" virtual="true"/>
+  <Font name="GoblinHubGoldFontNumber" inherits="NumberFontNormalRight" virtual="true"/>
+</Ui>

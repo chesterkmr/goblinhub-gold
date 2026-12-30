@@ -3,9 +3,9 @@
 -- are missing in the list, the window says so. While the player reads in the list, nothing in it moves: what is looted
 -- then waits, and "3 new" above the list says so. A new session that begins in another dungeon waits in the same way.
 -- Only reads sessions and entries and never writes one. The sums on top are those of the session and never come from
--- the lines. Earnings.lua says what a line holds and reads it, Tracker.lua has the running session and calls this file
--- last, so that an error in here costs no amount. The parts that look as in the other windows come from UI.lua, and
--- those of a saved session from HistoryWindow.lua.
+-- the lines. GoldSession.lua says what a line holds and reads it, Tracker.lua has the running session and calls this
+-- file last, so that an error in here costs no amount. What every window with a list has comes from Windows.lua, the
+-- line of the second value from Tracker.lua, and what tells of a saved session from HistoryWindow.lua.
 
 local _, ns = ...
 local sizes = ns.sizes
@@ -30,18 +30,16 @@ local NEW = "%d new"
 -- In the middle of a list without lines
 local NOTHING_YET = "Nothing looted yet."
 local NO_SESSION = "No session. Press Start in the gold tracker."
-local SAVED_WITHOUT = "This session was saved before Baggregate kept loot lists."
+local NO_LIST = "There is no loot list for this session." -- a damaged file has lost it
 local DROPPED = "This loot list was deleted. Only your last 20 sessions keep theirs."
--- Below the list, the second also in its middle
-local CUT = "Only the last 1,000 are kept, but all loot counts."
-local UNLISTED = "Loot from before the update isn't listed, but it counts."
+local CUT = "Only the last 1,000 are kept, but all loot counts." -- below the list
 
 local MORNING, HALF_DAY = 1e9, 12 * 3600 -- any time, and as many seconds later it has the other one of AM and PM
 local USUAL_SUM = 888888 -- in copper. There is always room for 88 of each coin.
 
-local ROW_TEMPLATE = "BaggregateLootRowTemplate" -- from LootWindow.xml, which says why it is not "Frame"
+local ROW_TEMPLATE = "GoblinHubGoldLootRowTemplate" -- from LootWindow.xml, which says why it is not "Frame"
 
-local window = ns.createListWindow("BaggregateLoot")
+local window = ns.createListWindow("GoblinHubGoldLoot")
 local content, list, number, light = window.content, window.list, window.number, window.light
 window:SetTitle(ns.LOOT_TITLE)
 local secondLine = ns.createSecondLine(window)
@@ -60,14 +58,14 @@ ns.explainAuction(headArea, hangBeside, ns.AUCTION_OF_LOOT)
 local zone = ns.createZone(content) -- the place of a saved session, or whether the present one is running
 local facts = ns.newFacts({}, true)
 local savedFacts = facts.create(content)
-local started = content:CreateFontString(nil, "ARTWORK", "BaggregateFontHighlightSmall") -- in place of the facts
+local started = content:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontHighlightSmall") -- in place of the facts
 
-local vendorHead = content:CreateFontString(nil, "ARTWORK", "BaggregateFontNormal")
-local secondHead = headArea:CreateFontString(nil, "ARTWORK", "BaggregateFontNormal") -- there, to lie above its strip
+local vendorHead = content:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNormal")
+local secondHead = headArea:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNormal") -- there, to lie above its strip
 secondHead:SetText(ns.AUCTION)
-local sentence = content:CreateFontString(nil, "ARTWORK", "BaggregateFontHighlight")
+local sentence = content:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontHighlight")
 sentence:SetPoint("CENTER", list, "CENTER", sizes.LIST_TO_MIDDLE, 0)
-local note = content:CreateFontString(nil, "ARTWORK", "BaggregateFontHighlightSmall")
+local note = content:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontHighlightSmall")
 
 -- "3 new", in the line of the heads
 local newButton = CreateFrame("Button", nil, content)
@@ -75,13 +73,13 @@ newButton:Hide()
 newButton.arrow = newButton:CreateTexture(nil, "ARTWORK")
 newButton.arrow:SetSize(ARROW_WIDTH, ARROW_HEIGHT)
 newButton.arrow:SetPoint("LEFT", newButton, "LEFT", sizes.ROW_OVERHANG, 0)
-newButton.label = newButton:CreateFontString(nil, "ARTWORK", "BaggregateFontNormal")
+newButton.label = newButton:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNormal")
 newButton.label:SetPoint("LEFT", newButton.arrow, "RIGHT", GAP_AFTER_ARROW, 0)
 newButton.strip = ns.createStripFrame(newButton)
 newButton.strip:SetAlpha(sizes.STRIP_ALPHA)
 
 -- Never shows anything. The values are measured with it, because at that time there may be no row yet.
-local ruler = content:CreateFontString(nil, "ARTWORK", "BaggregateFontNumber")
+local ruler = content:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNumber")
 
 local shown -- the entry of the history whose loot the window shows, nil for the running session
 -- What the last drawing went by: that entry or the session, nil without one, whether there is a second value, and
@@ -228,7 +226,7 @@ local function measure()
   -- The notes count also while they are not there, so that none of them changes the size.
   rowWidth = math.max(sizes.MIN_LIST_WIDTH, columns,
     ns.measureWidest(window.title, { ns.LOOT_TITLE }) + sizes.ROOM_BESIDE_TITLE,
-    ns.measureWidest(note, { CUT, UNLISTED, ns.SECOND_MISSED }))
+    ns.measureWidest(note, { CUT, ns.SECOND_MISSED }))
   if shown then
     facts.measure({ shown })
     rowWidth = math.max(rowWidth, math.ceil(ns.getZoneWidth(zone, shown)), math.ceil(facts.getWidth(shown)))
@@ -337,21 +335,21 @@ local function createRowParts(row)
   local parts = CreateFrame("Frame", nil, row) -- all but the day, so that a row with a day can hide them as one
   parts:SetAllPoints(row)
   row.parts = parts
-  row.time = parts:CreateFontString(nil, "ARTWORK", "BaggregateFontHighlightSmall")
+  row.time = parts:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontHighlightSmall")
   row.time:SetPoint("LEFT", row, "LEFT", sizes.ROW_OVERHANG, 0)
   row.icon = parts:CreateTexture(nil, "ARTWORK")
   row.icon:SetSize(ICON_SIZE, ICON_SIZE)
   row.border = parts:CreateTexture(nil, "OVERLAY")
   row.border:SetTexture("Interface\\Common\\WhiteIconFrame")
   row.border:SetAllPoints(row.icon)
-  row.name = parts:CreateFontString(nil, "ARTWORK", "BaggregateFontNormal")
+  row.name = parts:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNormal")
   row.name:SetPoint("LEFT", row.icon, "RIGHT", GAP_BEFORE_NAME, 0)
   row.name:SetJustifyH("LEFT")
   row.name:SetWordWrap(false) -- the client ends a name that is too long with "..."
-  row.count = parts:CreateFontString(nil, "ARTWORK", "BaggregateFontHighlight")
-  row.vendor = parts:CreateFontString(nil, "ARTWORK", "BaggregateFontNumber")
-  row.second = parts:CreateFontString(nil, "ARTWORK", "BaggregateFontNumber")
-  row.day = row:CreateFontString(nil, "ARTWORK", "BaggregateFontNormal")
+  row.count = parts:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontHighlight")
+  row.vendor = parts:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNumber")
+  row.second = parts:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNumber")
+  row.day = row:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNormal")
   row.day:SetPoint("LEFT", row, "LEFT", sizes.ROW_OVERHANG, 0)
   row.strip = ns.createStripFrame(row)
   row.strip:SetAlpha(sizes.STRIP_ALPHA)
@@ -376,7 +374,7 @@ end
 -- Writes a value into its column, or a word in place of it.
 -- copper: nil for the word. right: how far the column ends from the right end of the content
 local function drawValue(row, value, copper, word, right)
-  value:SetFontObject(copper and "BaggregateFontNumber" or "BaggregateFontHighlightSmall")
+  value:SetFontObject(copper and "GoblinHubGoldFontNumber" or "GoblinHubGoldFontHighlightSmall")
   value:SetText(copper and GetMoneyString(copper, true) or word)
   value:SetAlpha(not copper and word == SEARCH_LOADING_TEXT and sizes.LOADING_ALPHA or 1)
   ns.hangSum(value, ns.scale(sizes.ROW_TEXT), "RIGHT", row, "RIGHT", -sizes.ROW_OVERHANG - right, 0)
@@ -450,15 +448,12 @@ window.view:SetElementInitializer(ROW_TEMPLATE, drawRow)
 ScrollUtil.InitScrollBoxListWithScrollBar(list, window.scrollBar, window.view)
 
 -- Returns the sentence in the middle of the list and the note below it, empty for none. Never more than one note: the
--- first that applies, and none that the sentence has said already.
+-- first that applies.
 local function getTexts()
   if not amounts then return NO_SESSION, "" end
   local missed = hasSecond and amounts.secondMissed and ns.SECOND_MISSED or ""
-  if not isEmpty then
-    return "", amounts.isCut and CUT or amounts.isUnlisted and UNLISTED or missed
-  end
-  if amounts.isUnlisted then return UNLISTED, "" end
-  return not shown and NOTHING_YET or shown.isDropped and DROPPED or SAVED_WITHOUT, missed
+  if not isEmpty then return "", amounts.isCut and CUT or missed end
+  return not shown and NOTHING_YET or shown.isDropped and DROPPED or NO_LIST, missed
 end
 
 -- Returns how many lines the running session has got that are not in the list yet, 0 while a saved one is shown.
@@ -508,7 +503,7 @@ local function drawAround()
   if shown then
     facts.draw(savedFacts, shown)
   end
-  local startedAt = session and session.startedAt -- a session from v0.0.1-alpha has none
+  local startedAt = session and session.startedAt -- nil if a damaged file has lost it
   started:SetText(startedAt and STARTED:format(ns.formatDay(startedAt), formatTime(startedAt)) or "")
 end
 
@@ -788,9 +783,9 @@ function ns.isLootRightOf(other)
     and window:GetBottom() < other:GetTop() and window:GetTop() > other:GetBottom()
 end
 
--- Closes the window without a sound. entry: only if it shows this one. Left out for any
+-- Closes the window without a sound if it shows the loot of this entry.
 function ns.closeLoot(entry)
-  if not entry or shown == entry then
+  if shown == entry then
     window:Hide()
   end
 end
@@ -853,7 +848,7 @@ local function drawAnew()
   draw()
 end
 -- The owner is the window: an owner has one callback per event, and the other windows have their own.
-EventRegistry:RegisterCallback("Baggregate.TextSize", drawAnew, window)
+EventRegistry:RegisterCallback("GoblinHubGold.TextSize", drawAnew, window)
 CVarCallbackRegistry:RegisterCallback("colorblindMode", drawAnew, window)
 CVarCallbackRegistry:RegisterCallback("timeMgrUseMilitaryTime", drawAnew, window)
 EventRegistry:RegisterCallback("ColorManager.OnColorDataUpdated", function()

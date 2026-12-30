@@ -1,7 +1,7 @@
 -- The history of the gold tracker: what is its own in the window of HistoryWindow.lua, which draws the entries and
 -- deletes them. Here are its texts, gold per hour in two columns of coins, the second value and the notes in the
 -- tooltip, the click that shows the loot of an entry in the window of LootWindow.lua, and colorblind mode, which
--- changes the coins. The list is BaggregateDB.history, which Tracker.lua fills.
+-- changes the coins. The list is GoblinHubGoldDB.history, which Tracker.lua fills.
 
 local _, ns = ...
 local sizes = ns.sizes
@@ -58,8 +58,8 @@ end
 
 -- HistoryWindow.lua says what each field is for.
 local history = ns.createHistory({
-  name = "BaggregateHistory",
-  question = "BAGGREGATE_DELETE_SESSION",
+  name = "GoblinHubGoldHistory",
+  question = "GOBLINHUBGOLD_DELETE_SESSION",
   questionText = "%s, %s per hour",
   ask = function(entry)
     return entry.lines and "Delete this session and its loot list?" or "Delete this session?"
@@ -68,7 +68,7 @@ local history = ns.createHistory({
   columns = {},
   marksIncomplete = true,
   setButton = ns.setHistoryButton,
-  getEntries = function() return BaggregateDB.history end,
+  getEntries = function() return GoblinHubGoldDB.history end,
   startDrawing = function(entries, ruler)
     smallerCoinWidth = ns.measureSums(ruler, getAmountHeight(), {
       GetMoneyString(sizes.WIDEST_TWO_DIGITS * COPPER_PER_SILVER), GetMoneyString(sizes.WIDEST_TWO_DIGITS),
@@ -79,8 +79,8 @@ local history = ns.createHistory({
   getRate = function(entry) return ns.getRate(entry.copper, entry.seconds) end,
   formatRate = formatRate,
   createAmount = function(row)
-    row.largerCoin = row:CreateFontString(nil, "ARTWORK", "BaggregateFontNumber")
-    row.smallerCoin = row:CreateFontString(nil, "ARTWORK", "BaggregateFontNumber")
+    row.largerCoin = row:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNumber")
+    row.smallerCoin = row:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNumber")
   end,
   getAmountWidth = function(rate, ruler)
     local largerCoin = splitRate(rate)
@@ -103,7 +103,7 @@ local history = ns.createHistory({
   onDelete = function(entry) ns.closeLoot(entry) end,
 })
 
-ns.toggleHistory, ns.closeHistory, ns.showSaved = history.toggle, history.close, history.showSaved
+ns.toggleHistory, ns.showSaved = history.toggle, history.showSaved
 ns.markLoot = history.markOpen
 
 -- The owner is the window. It comes as the first argument, which update must not take for keepsPlace.

@@ -1,6 +1,7 @@
 -- The tracker window: the gold per hour of a farming session that the player starts, pauses and resets.
--- Keeps and draws the session of this character and listens to the loot messages. Earnings.lua reads them and counts
--- time and gold and writes a line for each income, and the parts that look as in the other windows come from UI.lua.
+-- Keeps and draws the session of this character and listens to the loot messages. GoldSession.lua reads them, counts
+-- the gold and writes a line for each income, Sessions.lua counts the time, and the parts that look as in the other
+-- windows come from SessionWindow.lua and Frames.lua.
 -- Reset saves the session to the history, and so does another dungeon, where a new one begins, at once or, if the
 -- session is paused, with a click. Also decides when looted items get a second price from TSM.lua, and shows the second
 -- value that comes of it in a line below the number and a row below Total. The button in front of Total opens the list
@@ -11,14 +12,15 @@
 local _, ns = ...
 local sizes = ns.sizes
 
--- Sizes in UI units. Only what the other windows do not have; the rest is in UI.lua.
+-- Sizes in UI units. Only what the other windows do not have; the rest is in ns.sizes.
 local GAP_ABOVE_ITEMS_NOTE = 3 -- from the lower edge of the name
+local GAP_IN_SECOND_LINE_TEXT = 6 -- between the word and its sum
 
 local USUAL_GOLD = 88888 -- there is always room for this. A wider amount makes the window wider.
 
--- The button for the list of loot. Its art is made as that of the button in BagButton.lua: of each piece from left to
--- right the width, and where it begins and ends in the picture. On it lies a picture of our own, because the game has
--- none of a list: three lines, each with a dot in front.
+-- The button for the list of loot. Its art is that of the game's red buttons, whose ends are too wide here, so only the
+-- drawn corners of them are left: of each piece from left to right the width, and where it begins and ends in the
+-- picture. On it lies a picture of our own, because the game has none of a list: three lines, each with a dot in front.
 local LIST_SIZE, LIST_CLICK_OVERHANG = 20, 2
 local ART = "Interface\\Buttons\\UI-Panel-Button-"
 local PIECES = {
@@ -31,6 +33,8 @@ local LIST_PARTS = { { left = 4, width = 2 }, { left = 8, width = 8 } } -- of ea
 local LIST_LINE_HEIGHT = 2
 local LIST_MOVES = 1 -- how far the picture goes to the right and down while the button is pressed in
 
+local TITLE = "Gold per Hour"
+ns.LOOT_TITLE = "Session Loot" -- of the list of loot
 local COINS = "Coins"
 local INCOMPLETE = "Some loot could not be counted."
 local ONLY_COINS = "Not counted in this language"
@@ -38,7 +42,31 @@ local GROUP_SHARE = "Coins include your group share."
 
 local reader = ns.createReader(_G) -- the client keeps its texts there under their names
 
-local tracker = ns.createSessionWindow("BaggregateTracker", ns.GOLD_PER_HOUR)
+-- Returns the line for the second value below the number, with its parts in the fields name and sum. It goes into the
+-- field secondLine of its window. There ns.layOutTop places it for a window with a session, as long as it is shown.
+function ns.createSecondLine(window)
+  local line = CreateFrame("Frame", nil, window.content)
+  line:SetFrameLevel(line:GetFrameLevel() + 1) -- above the strip that shows while the player points at it
+  line.name = line:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNormal")
+  line.name:SetPoint("LEFT", line, "LEFT", 0, 0)
+  line.name:SetText(ns.AUCTION)
+  line.sum = line:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNumber")
+  return line
+end
+
+-- Writes the sum into that line and makes it as wide as word and sum are drawn, so that both together stand in its
+-- middle.
+function ns.fillSecondLine(line, text)
+  local height = ns.scale(sizes.ROW_TEXT)
+  if line.textHeight ~= height then -- once for each Text Size, because this runs with every loot
+    line.textHeight, line.nameWidth = height, ns.measureWidest(line.name, { ns.AUCTION })
+  end
+  line:SetWidth(line.nameWidth + ns.scale(GAP_IN_SECOND_LINE_TEXT) + ns.measureSums(line.sum, height, { text }))
+  line.sum:SetText(text)
+  ns.hangSum(line.sum, height, "RIGHT", line, "RIGHT", 0, 0)
+end
+
+local tracker = ns.createSessionWindow("GoblinHubGoldTracker", TITLE)
 local number, barBox, note = tracker.number, tracker.barBox, tracker.note
 local mainButton, resetButton = tracker.mainButton, tracker.resetButton
 local secondLine = ns.createSecondLine(tracker)
@@ -64,7 +92,7 @@ local pausedText = coins.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight
 pausedText:SetPoint("CENTER", barBox, "CENTER", 0, 0)
 pausedText:SetText(QUEUED_STATUS_SUSPENDED)
 
-local itemsNote = items.row:CreateFontString(nil, "ARTWORK", "BaggregateFontHighlightSmall")
+local itemsNote = items.row:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontHighlightSmall")
 itemsNote:SetPoint("TOPLEFT", items.row.name, "BOTTOMLEFT", 0, -GAP_ABOVE_ITEMS_NOTE)
 
 local totalRow = ns.createRow(tracker, TOTAL)
@@ -389,9 +417,9 @@ end
 
 local hasWorked = false -- whether TSM had prices once since the login or the last click on the switch
 
--- BaggregateCharacterDB.trackerTSM: false while the player has switched the second value off. Anything else means on.
+-- GoblinHubGoldCharacterDB.trackerTSM: false while the player has switched the second value off, anything else for on
 function ns.isTrackerTSMOn()
-  return BaggregateCharacterDB.trackerTSM ~= false
+  return GoblinHubGoldCharacterDB.trackerTSM ~= false
 end
 
 -- Whether a looted item gets a second price at this moment
@@ -410,9 +438,9 @@ end
 -- of loot follow at once, a closed one when it opens.
 function ns.switchTrackerTSM(isOn)
   if isOn then
-    BaggregateCharacterDB.trackerTSM = nil
+    GoblinHubGoldCharacterDB.trackerTSM = nil
   else
-    BaggregateCharacterDB.trackerTSM = false
+    GoblinHubGoldCharacterDB.trackerTSM = false
   end
   hasWorked = false
   if tracker:IsVisible() then
@@ -421,11 +449,26 @@ function ns.switchTrackerTSM(isOn)
   ns.drawLoot()
 end
 
--- For ns.countWaiting, which calls it once all vendor amounts are counted. So not even the question whether TSM is
--- there comes before them.
+-- Both for ns.countWaiting
+
+-- Returns the price of one item in copper, nil while it is still loading, 0 when there is none, its quality, and how
+-- it binds, as Enum.ItemBind has it.
+local function getVendorPrice(link)
+  local _, _, quality, _, _, _, _, _, _, _, price, _, _, bindType = C_Item.GetItemInfo(link)
+  return price, quality, bindType
+end
+
+-- Called once all vendor amounts are counted. So not even the question whether TSM is there comes before them.
+-- Returns copper for one looted item, nil if it has no second price, and whether these prices are off.
+-- quality, bindType: what getVendorPrice returns. Gray items get none, and neither do those that are bound as soon as
+-- they are picked up, quest items, and those of which the game does not tell how they bind.
 local function getSecondPrice(link, quality, bindType)
   if not canAskTSM() then return nil, true end
-  return ns.getSecondPrice(link, quality, bindType)
+  local bind = Enum.ItemBind
+  local canBeSold = bindType == bind.None or bindType == bind.OnEquip or bindType == bind.OnUse
+  if canBeSold and quality and quality > Enum.ItemQuality.Poor then
+    return ns.getTSMPrice(link)
+  end
 end
 
 -- Counting the loot. It goes on while the window is closed, and the next opening draws it.
@@ -462,7 +505,7 @@ end
 -- Counts every waiting item that has a price by now.
 local function countWaiting()
   listen() -- before the prices are asked for, because one may arrive inside the call
-  local hasGrown, changed = ns.countWaiting(session, ns.getVendorPrice, getSecondPrice)
+  local hasGrown, changed = ns.countWaiting(session, getVendorPrice, getSecondPrice)
   listen()
   if tracker:IsVisible() then
     drawItems(hasGrown, changed)
@@ -544,14 +587,14 @@ end
 -- has ended.
 local function finish(now, new)
   -- A price that arrived in this frame would otherwise be counted only on the next one.
-  ns.countWaiting(session, ns.getVendorPrice, getSecondPrice)
+  ns.countWaiting(session, getVendorPrice, getSecondPrice)
   local entry, reason = ns.toEntry(session, now, GetServerTime(), UnitName("player"), reader.onlyCoins,
     ns.hasSecondValue())
   if entry then
-    ns.addEntry(BaggregateDB.history, entry)
+    ns.addEntry(GoblinHubGoldDB.history, entry)
   end
   local finished = session
-  session, BaggregateCharacterDB.session = new, new
+  session, GoblinHubGoldCharacterDB.session = new, new
   return entry, reason, finished
 end
 
@@ -560,7 +603,7 @@ end
 local function completeEntry(entry, finished)
   if not entry then return end
   ns.moveLines(entry, finished)
-  ns.limitLists(BaggregateDB.history, entry)
+  ns.limitLists(GoblinHubGoldDB.history, entry)
   ns.showSaved(entry)
 end
 
@@ -574,7 +617,7 @@ local function split(now, name, kind, isClick)
   end
   listen()
   if entry then
-    ns.tellSplit("gold", name, isClick)
+    ns.tellSplit(name, isClick)
   end
   if tracker:IsVisible() then
     draw()
@@ -586,7 +629,7 @@ end
 -- For every moment in which the character may be somewhere else. It may come several times for one door, and also while
 -- the game still tells the old place. While a session runs, that only makes the new one begin later: the old place is
 -- its last dungeon, or none at all. A paused session stays as it is, but what its button does goes by the place, for
--- some seconds maybe by an old one.
+-- some seconds maybe by an old one. That matters only for a click within these seconds, so nothing waits for it.
 local function followZone()
   if not session then return end
   if not session.runningSince then
@@ -612,7 +655,7 @@ local function startOrPause()
   local now = GetTime()
   if not session then
     session = ns.startSession(now, GetServerTime(), ns.getZone())
-    BaggregateCharacterDB.session = session
+    GoblinHubGoldCharacterDB.session = session
     afterReset, lastNote = nil, nil
   elseif session.runningSince then
     ns.pauseSession(session, now)
@@ -633,17 +676,6 @@ local function startOrPause()
 end
 mainButton:SetScript("OnClick", startOrPause)
 tracker.playButton:SetScript("OnClick", startOrPause)
-
--- When the tracker is switched off. As Pause, but without a sound, and the window is not drawn, because it closes. An
--- item that waits for its price goes on waiting, as in every paused session.
-local function stop()
-  if session and session.runningSince then
-    ns.pauseSession(session, GetTime())
-  end
-  listen()
-  ns.closeHistory() -- from History.lua. Its only way in is the button in this window.
-  ns.closeLoot()
-end
 
 resetButton:SetScript("OnClick", function()
   local entry, reason, finished = finish(GetTime())
@@ -707,15 +739,13 @@ local function measureAndDraw()
   end
 end
 
-ns.toggleTracker, ns.switchTracker, measureInPlace = ns.connectWindow(tracker, measureAndDraw, writeDetails, stop)
+ns.toggleTracker, measureInPlace = ns.connectWindow(tracker, measureAndDraw, writeDetails)
 CVarCallbackRegistry:RegisterCallback("colorblindMode", measureAndDraw, tracker)
 
--- For the line in the chat after a login, the entry at the minimap, the menu of the price row and the options page.
--- Never goes by what was drawn last, because a closed window draws nothing.
--- Returns { isOff, isOpen, hasSession, isPaused }, with a session also number, seconds and notes. isOff: whether the
--- tracker is switched off. number: gold per hour as a text, nil for "--". notes: a list of what it leaves out.
+-- For the line in the chat after a login and the entry at the minimap. Never goes by what was drawn last, because a
+-- closed window draws nothing. Core.lua says what the fields hold.
 function ns.getGoldStatus()
-  local status = { isOff = ns.isOff(tracker), isOpen = tracker:IsShown(), hasSession = session ~= nil }
+  local status = { isOpen = tracker:IsShown(), hasSession = session ~= nil }
   if session then
     local now = GetTime()
     local perHour = ns.getPerHour(session, now)
@@ -730,13 +760,20 @@ function ns.getGoldStatus()
   return status
 end
 
+ns.main = {
+  word = "gold tracker", title = TITLE, toggle = ns.toggleTracker, getStatus = ns.getGoldStatus,
+  isShown = function() return tracker:IsShown() end,
+}
+
 -- The saved session
 
--- A damaged session counts as none instead of raising an error. One from v0.0.1-alpha is not damaged: it only has no
--- startedAt and no zone. One from v0.0.7-alpha or before has no zones, inZone and zonedSeconds, and one from
--- v0.0.14-alpha or before no lines, no second value and none of their marks, and one from v0.0.17-alpha or before no
--- dungeon: never ask for them here, or the update would lose the session. ns.reopenLines and ns.reopenSession see to
--- damaged ones.
+-- The finished sessions of all characters. GoldSession.lua says what an entry holds.
+ns.whenSaved(function()
+  GoblinHubGoldDB.history = ns.reopenHistory(GoblinHubGoldDB.history, { "copper" })
+end)
+
+-- A damaged session counts as none instead of raising an error. Asks only for what the counting needs: a session goes
+-- on without the rest, and ns.reopenLines and ns.reopenSession see to what is damaged in that.
 local function isUsable(saved)
   if type(saved) ~= "table" or type(saved.waiting) ~= "table" then return false end
   for link, count in pairs(saved.waiting) do
@@ -750,16 +787,13 @@ local function openSaved(isLogin, isReload)
   -- Any other loading screen: the session just goes on.
   if not isLogin and not isReload then return false end
 
-  local saved = BaggregateCharacterDB.session
+  local saved = GoblinHubGoldCharacterDB.session
   if isUsable(saved) then
     ns.reopenSession(saved, GetTime(), isReload)
     session = saved
     listen()
   end
-  ns.openAsLeft(tracker, "trackerWindow", session ~= nil)
-  if ns.isOff(tracker) then
-    stop() -- v0.0.5-alpha does not know the switch and may have left the session running
-  end
+  ns.openAsLeft(tracker, GoblinHubGoldCharacterDB, session ~= nil)
   return session ~= nil
 end
 
@@ -769,16 +803,20 @@ end
 local function reopenLines()
   ns.reopenLines(session)
   -- Not countWaiting: the window is open already, and nothing may light up.
-  ns.countWaiting(session, ns.getVendorPrice, getSecondPrice)
+  ns.countWaiting(session, getVendorPrice, getSecondPrice)
   listen()
   measureAndDraw()
 end
 
--- PLAYER_ENTERING_WORLD comes after ADDON_LOADED, so UI.lua has seen to the saved table by then.
+-- PLAYER_ENTERING_WORLD comes after ADDON_LOADED, so the saved tables are there by then.
 eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 eventFrame:RegisterEvent("PLAYER_LOGOUT") -- also before a reload
 eventFrame:SetScript("OnEvent", function(_, event, ...)
   if event == "PLAYER_ENTERING_WORLD" then
+    local isLogin = ...
+    if isLogin then
+      ns.tellPaused(ns.getGoldStatus, ns.addon.command)
+    end
     local isReopened = openSaved(...)
     ns.askZoneAgain(followZone) -- before the lines: should they fail, the zone still comes a second later
     if isReopened then

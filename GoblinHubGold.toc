@@ -1,0 +1,33 @@
+## Interface: 16001
+## Title: GoblinHub Gold
+## Notes: Your gold per hour, the loot behind it, and a history of your sessions.
+## Author: chesterkmr
+## Version: @project-version@
+## Category: GoblinHub
+## Group: GoblinHubGold
+## IconTexture: Interface\Icons\INV_Misc_Coin_01
+## AddonCompartmentFunc: GoblinHubGoldMinimapClick
+## AddonCompartmentFuncOnEnter: GoblinHubGoldMinimapEnter
+## AddonCompartmentFuncOnLeave: GoblinHubGoldMinimapLeave
+## SavedVariables: GoblinHubGoldDB
+## SavedVariablesPerCharacter: GoblinHubGoldCharacterDB
+
+Addon.lua
+Shared\Fonts.xml
+Shared\Core.lua
+Shared\Parts.lua
+Shared\Frames.lua
+Shared\Windows.lua
+Shared\SessionWindow.lua
+Shared\MinimapButton.lua
+Shared\Auction.lua
+Shared\TSM.lua
+Shared\Zones.lua
+Shared\Sessions.lua
+Shared\HistoryWindow.lua
+Shared\OptionsPage.lua
+GoldSession.lua
+Tracker.lua
+History.lua
+LootWindow.xml
+LootWindow.lua

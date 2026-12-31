@@ -476,8 +476,8 @@ end
 local eventFrame = CreateFrame("Frame")
 
 -- Listens to loot and to changes of the zone only while a session runs, and to item prices only while an item waits for
--- one. Has to follow every change of either.
-local function listen()
+-- one. While loot is counted only this is needed, because no session starts or stops there.
+local function chooseEvents()
   local isRunning = session ~= nil and session.runningSince ~= nil
   ns.listen(eventFrame, {
     CHAT_MSG_MONEY = isRunning,
@@ -486,6 +486,13 @@ local function listen()
     PLAYER_LEAVING_WORLD = isRunning,
     GET_ITEM_INFO_RECEIVED = session ~= nil and next(session.waiting) ~= nil,
   })
+end
+
+-- Has to follow every start and stop of the session. The pause sign on the button at the minimap goes with it, because
+-- behind a closed window nothing is drawn.
+local function listen()
+  chooseEvents()
+  ns.drawMinimapButton()
 end
 
 -- Draws what has changed with looted items. hasGrown, changed: from ns.countWaiting
@@ -504,9 +511,9 @@ end
 
 -- Counts every waiting item that has a price by now.
 local function countWaiting()
-  listen() -- before the prices are asked for, because one may arrive inside the call
+  chooseEvents() -- before the prices are asked for, because one may arrive inside the call
   local hasGrown, changed = ns.countWaiting(session, getVendorPrice, getSecondPrice)
-  listen()
+  chooseEvents()
   if tracker:IsVisible() then
     drawItems(hasGrown, changed)
   end
@@ -742,8 +749,8 @@ end
 ns.toggleTracker, measureInPlace = ns.connectWindow(tracker, measureAndDraw, writeDetails)
 CVarCallbackRegistry:RegisterCallback("colorblindMode", measureAndDraw, tracker)
 
--- For the line in the chat after a login and the entry at the minimap. Never goes by what was drawn last, because a
--- closed window draws nothing. Core.lua says what the fields hold.
+-- For the line in the chat after a login, and for the button and the entry at the minimap. Never goes by what was drawn
+-- last, because a closed window draws nothing. Core.lua says what the fields hold.
 function ns.getGoldStatus()
   local status = { isOpen = tracker:IsShown(), hasSession = session ~= nil }
   if session then
@@ -764,6 +771,7 @@ ns.main = {
   word = "gold tracker", title = TITLE, toggle = ns.toggleTracker, getStatus = ns.getGoldStatus,
   isShown = function() return tracker:IsShown() end,
 }
+ns.createMinimapButton("Interface\\Icons\\INV_Misc_Coin_01", 157) -- to the left of where the XP tracker has its button
 
 -- The saved session
 

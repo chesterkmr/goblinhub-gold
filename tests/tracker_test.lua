@@ -1,10 +1,10 @@
 -- Run from the repo root: luajit tests/tracker_test.lua
 -- Loads the files of GoblinHubGold.toc with stand-ins for the bags and the game's functions, plays logging in
 -- and out, the clock, the loot, the way through several zones, the mouse and the settings, and looks at what the
--- tracker window shows, what Reset saves and where the window stands. Also at the lines in the chat, at the entry in
--- the game's addon list at the minimap, and at Reset Position. What the TOC lets the game save is copied from one login
--- to the next. The stand-ins stop the test at any global name they do not have. The second value of a session is
--- checked twice: by what is saved, and by what the window shows.
+-- tracker window shows, what Reset saves and where the window stands. Also at the lines in the chat, at the button at
+-- the minimap with its pause sign, at the entry in the game's addon list there, and at Reset Position. What the TOC
+-- lets the game save is copied from one login to the next. The stand-ins stop the test at any global name they do not
+-- have. The second value of a session is checked twice: by what is saved, and by what the window shows.
 
 local standIns = dofile("tests/own_frames.lua")
 standIns.add("session_frames", "tsm_frames", "gold_frames")
@@ -161,6 +161,7 @@ local function newGame(saved, now, arrival, texts, prices)
     callbacks[event] = callbacks[event] or {}
     callbacks[event][owner] = func
   end
+  local function unregisterCallback(_, event, owner) callbacks[event][owner] = nil end
   local triggerEvent = standIns.newTrigger(callbacks)
 
   local function newTicker(seconds, callback)
@@ -196,8 +197,10 @@ local function newGame(saved, now, arrival, texts, prices)
     GetMoneyString = getMoneyString, HOURS_MINUTES_SECONDS = "%.2d:%.2d:%.2d",
     TextSizeManager = strict("TextSizeManager", { GetScale = function() return game.scale end }),
     GetFontInfo = getFontInfo,
-    EventRegistry = { RegisterCallback = registerCallback, TriggerEvent = triggerEvent },
-    CVarCallbackRegistry = { RegisterCallback = registerCallback },
+    EventRegistry = {
+      RegisterCallback = registerCallback, UnregisterCallback = unregisterCallback, TriggerEvent = triggerEvent,
+    },
+    CVarCallbackRegistry = { RegisterCallback = registerCallback, UnregisterCallback = unregisterCallback },
     COPPER_PER_SILVER = 100, COPPER_PER_GOLD = 10000,
     NORMAL_FONT_COLOR = gold,
     START = "Start", RESET = "Reset", ITEMS = "Items", TOTAL = "Total", SELL_PRICE = "Sell Price",
@@ -244,6 +247,7 @@ local function newGame(saved, now, arrival, texts, prices)
   -- Loading. The saved tables are there only when the files have run, and nothing may ask for them before.
 
   local writable = standIns.newWritable(toc)
+  standIns.addMinimap(game, globals, writable, created, uiParent)
   local environment = strict("_G", globals, writable)
   globals._G = environment
   local ns = {}
@@ -473,6 +477,19 @@ local function newGame(saved, now, arrival, texts, prices)
   end
   function game.pointAway() window.resetButton.scripts.OnLeave(window.resetButton, true) end
 
+  local minimapButton = game.GoblinHubGoldMinimapButton
+  function game.clickMinimapButton(mouseButton)
+    assert(minimapButton:IsVisible(), "there is no button at the minimap")
+    minimapButton.scripts.OnMouseDown(minimapButton, mouseButton)
+    minimapButton.scripts.OnMouseUp(minimapButton, mouseButton)
+    minimapButton.scripts.OnClick(minimapButton, mouseButton, false)
+  end
+  game.switchMinimapButton = ns.switchMinimapButton -- as the box on the options page does it
+  function game.hasPauseSign() return standIns.hasPauseSign(game, created) end
+  function game.breakButton() -- from now on, whatever draws the button raises an error
+    ns.drawMinimapButton = function() error("broken by the test") end
+  end
+
   -- The entry in the game's list at the minimap. Its functions get what the game gives them:
   -- Blizzard_Minimap/Mainline/AddonCompartment.lua:110-146. The line of the list stops the test when the addon sets a
   -- field of it or calls anything of it.
@@ -490,11 +507,13 @@ local function newGame(saved, now, arrival, texts, prices)
   local moveMouse = standIns.newMouse()
   local pointer = standIns.newPointer(created, edgesOf, moveMouse)
   game.nextMouse = pointer.nextFrame -- what the mouse is on by now hears of it
-  -- part: "window", "X", "play", "list" for the button in front of Total, "line" or "row" for what says "Auction" in
-  -- the large form or, as standIns.clickArrow has it, the word of the arrow. Nothing: away from all.
+  -- part: "window", "X", "play", "list" for the button in front of Total, "minimap" for the button there, "line" or
+  -- "row" for what says "Auction" in the large form or, as standIns.clickArrow has it, the word of the arrow. Nothing:
+  -- away from all.
   function game.pointAt(part)
     if part == "line" or part == "row" then return game.moveTo(part) end
-    local parts = { window = window, X = window.closeButton, play = window.playButton, list = game.listButton() }
+    local parts = { window = window, X = window.closeButton, play = window.playButton, list = game.listButton(),
+      minimap = minimapButton }
     pointer.leave()
     moveMouse(part and (parts[part] or window.sizeButton[part .. "Button"]))
   end
@@ -3283,8 +3302,8 @@ for name, market in pairs({
     .. "Total: 53s\nCoins: 52s (gold)\nItems: 1s (gold)\n\n" .. INCOMPLETE .. " (white)\n" .. GROUP_SHARE .. " (white)")
 end
 
--- "Where TSM does not appear": the entry at the minimap and the line in the chat after a login say the same with TSM as
--- without it.
+-- "Where TSM does not appear": the button at the minimap, the entry there and the line in the chat after a login say
+-- the same with TSM as without it.
 for _, isClosed in ipairs({ false, true }) do
   local seen = {}
   for index, market in ipairs({ function() end, sellAll }) do
@@ -3294,6 +3313,10 @@ for _, isClosed in ipairs({ false, true }) do
     game.wait(5)
     game.pointAtEntry()
     seen[index] = table.concat(game.chat, "\n") .. "\n" .. game.tooltip()
+    game.leaveEntry()
+    game.pointAt("minimap")
+    seen[index] = seen[index] .. "\n" .. game.tooltip()
+    game.pointAt()
     assert(seen[index]:find("Gold per Hour: 4g 82s", 1, true), "the entry has no gold per hour")
     expectEqual("lines in the chat", #game.chat, isClosed and 1 or 0)
     assert(not seen[index]:find("TSM") and not seen[index]:find("Auction"), "TSM in the chat or at the minimap")
@@ -3382,11 +3405,21 @@ local function entryOf(text, isOpen)
   return ("ANCHOR_LEFT GoblinHub Gold\n\nGold per Hour: %s\n\n<Click to %s the gold tracker> (green)\n"
     .. "<Right-click for the options> (green)"):format(text, isOpen and "hide" or "show")
 end
+-- The button on the rim of the map says the same and one line more. The map is in the upper right corner of the screen,
+-- so the tooltip hangs on its left. At 157 degrees the upper edge of the button is 104 * sin(157) + 15.5 above the
+-- middle of the map, which makes it 42.864 below the upper edge of that.
+local BESIDE_MAP = "TOPRIGHT at TOPLEFT -24.5 -42.864 "
 local function expectEntry(name, game, text)
+  local entry = entryOf(text, game.isOpen())
   game.pointAtEntry()
-  expectEqual("the entry, " .. name, game.tooltip(), entryOf(text, game.isOpen()))
+  expectEqual("the entry, " .. name, game.tooltip(), entry)
   game.leaveEntry()
   expectEqual("the entry after leaving, " .. name, game.tooltip(), "")
+  game.pointAt("minimap")
+  expectEqual("the button at the minimap, " .. name, game.tooltip(),
+    entry:gsub("^ANCHOR_LEFT ", BESIDE_MAP) .. "\n<Drag to move this button> (green)")
+  game.pointAt()
+  expectEqual("the button after leaving, " .. name, game.tooltip(), "")
 end
 
 do -- so that the names in here are not in the way of the rest of the file
@@ -3501,8 +3534,10 @@ for _, isOpen in ipairs({ false, true }) do
   expectSameTable("the history" .. at, plain.savedHistory(), game.savedHistory())
 end
 
--- A click does what the command does, with every mouse button but the right one, or if the game names none.
-for _, mouseButton in ipairs({ "LeftButton", "MiddleButton", "Other", false }) do
+-- A click does what the command does. So with every mouse button but the right one, or if the game names none. That one
+-- opens the options page and nothing else.
+for _, mouseButton in ipairs({ "LeftButton", "RightButton", "MiddleButton", "Other", false }) do
+  local isRight = mouseButton == "RightButton"
   local function describe(game)
     local states = { table.concat(game.sounds, " ") }
     for _, frameName in ipairs({ "GoblinHubGoldTracker", "GoblinHubGoldHistory", "GoblinHubGoldLoot" }) do
@@ -3526,14 +3561,133 @@ for _, mouseButton in ipairs({ "LeftButton", "MiddleButton", "Other", false }) d
       game.clickEntry(mouseButton or nil)
       expectEqual("tooltip after a " .. name, game.tooltip(), "")
       game.leaveEntry()
-      other.type("")
+      expectEqual(name .. ", the options", game.options.isOpen(), isRight)
+      if isRight then
+        expectEqual(name .. ", the page", game.options.page:IsVisible(), true)
+        game.options.close()
+      else
+        other.type("")
+      end
       expectEqual(name .. ", as with the command", describe(game), describe(other))
-      expectEqual(name .. ", open", game.isOpen(), isOpen)
+      if not isRight then expectEqual(name .. ", open", game.isOpen(), isOpen) end
     end
-    expectEqual(name .. ", sounds", table.concat(game.sounds, " "), "on quit on")
+    expectEqual(name .. ", sounds", table.concat(game.sounds, " "), isRight and "" or "on quit on")
     expectEqual(name .. ", chat", #game.chat, 0)
     expectSameTable(name .. ", saved", other.leave(), game.leave())
   end
+end
+
+-- "Clicks on the button" at the minimap, "Show and hide": a click does what the command does, so a small window opens
+-- small and in its place. A right-click opens the options page and nothing else. "In a fight": then only a line comes
+-- into the chat for it, and the left click works.
+for _, isInFight in ipairs({ false, true }) do
+  for _, isSmall in ipairs({ true, false }) do
+    local at = (isSmall and ", small" or ", large") .. (isInFight and ", in a fight" or "")
+    local saved = farmed()
+    saved.character.window = { isOpen = false, isSmall = isSmall }
+    local game, other = newGame(saved, 1000, "login"), newGame(saved, 1000, "login")
+    local frame, otherFrame = game.GoblinHubGoldTracker, other.GoblinHubGoldTracker
+    game.options.isInFight = isInFight
+    for _, isOpen in ipairs({ true, false, true }) do
+      game.clickMinimapButton("LeftButton")
+      other.type("")
+      expectEqual("open after a click at the minimap" .. at, game.isOpen(), isOpen)
+      expectEqual("the window after a click at the minimap" .. at, game.savedWindow(), other.savedWindow())
+      expectEqual("its size after a click at the minimap" .. at, frame.width .. " " .. frame.height,
+        otherFrame.width .. " " .. otherFrame.height)
+      expectEqual("its place after a click at the minimap" .. at, game.corner(), other.corner())
+    end
+    expectEqual("sounds of the clicks at the minimap" .. at, table.concat(game.sounds, " "), "on quit on")
+    expectEqual("chat after the clicks at the minimap" .. at, #game.chat, 0)
+    game.clickMinimapButton("RightButton")
+    expectEqual("the options after a right-click at the minimap" .. at, game.options.isOpen(), not isInFight)
+    expectEqual("chat after a right-click at the minimap" .. at, table.concat(game.chat, "\n"),
+      isInFight and "GoblinHub Gold: You can't do that while in combat" or "")
+    expectEqual("open after a right-click at the minimap" .. at, game.isOpen(), true)
+  end
+end
+
+-- "A paused session shows on the button"
+
+-- Each step with the window open and closed. A step that needs the buttons of the window opens it for that. "Closed"
+-- means that it is closed again before anybody looks.
+for _, isOpen in ipairs({ true, false }) do
+  local at = isOpen and ", open" or ", closed"
+  local game
+  local function expectSign(name, isThere)
+    expectEqual("the sign, " .. name .. at .. ", at once", game.hasPauseSign(), isThere)
+    if game.isOpen() ~= isOpen then game.type("") end
+    expectEqual("the sign, " .. name .. at, game.hasPauseSign(), isThere)
+  end
+  local function press(word)
+    if not game.isOpen() then game.type("") end
+    game.press(word)
+  end
+  local function relog(arrival)
+    game = newGame(game.leave(), 1000, arrival)
+    expectEqual("the window after a " .. arrival .. at, game.isOpen(), isOpen)
+  end
+
+  game = newGame(nil, 1000, "login")
+  expectSign("no session", false)
+  press("Start")
+  expectSign("Start", false)
+  game.lootCoins(5, 0)
+  game.lootItem(SWORD)
+  game.pass(70)
+  relog("reload")
+  expectSign("running, after a reload", false)
+  press("Pause")
+  expectSign("Pause", true)
+  game.arrive(SWORD, 50)
+  game.nextFrame()
+  expectSign("a price that comes in a pause", true)
+  relog("reload")
+  expectSign("paused, after a reload", true)
+  press("Resume")
+  expectSign("Resume", false)
+  relog("login") -- "After a login": it ran at the logout
+  expectSign("after a login", true)
+  press("Reset")
+  expectSign("Reset", false)
+  relog("login")
+  expectSign("no session, after a login", false)
+
+  -- The door of a dungeon: a running session ends there and a new one runs, a paused one stays as it is, until a click
+  -- on "Start" begins a new one.
+  press("Start")
+  if game.isOpen() ~= isOpen then game.type("") end
+  game.goTo(STRATHOLME)
+  game.lootCoins(5, 0)
+  game.pass(100)
+  game.goTo(SCHOLOMANCE)
+  expectSign("at the door of another dungeon", false)
+  expectEqual("saved at the door" .. at, #game.savedHistory(), 2)
+  game.lootCoins(5, 0)
+  game.pass(100)
+  press("Pause")
+  if game.isOpen() ~= isOpen then game.type("") end
+  game.goTo(STRATHOLME)
+  expectSign("paused, at the door of another dungeon", true)
+  press("Start")
+  expectSign("a new session in another dungeon", false)
+  expectEqual("saved with the click" .. at, #game.savedHistory(), 3)
+end
+for _, damaged in ipairs({ true, 5, {}, { activeSeconds = 60 } }) do -- counts as no session
+  expectEqual("the sign with a damaged session",
+    newGame({ character = { session = damaged } }, 1000, "login").hasPauseSign(), false)
+end
+
+do -- Loot does not touch the button, so an error in it cannot cost an amount.
+  local game = newGame(nil, 1000, "login")
+  game.type("")
+  game.press("Start")
+  game.breakButton()
+  game.lootCoins(5, 0)
+  game.lootItem(SWORD, 2)
+  game.arrive(SWORD, 50)
+  game.nextFrame()
+  expectEqual("loot beside a broken button", game.values(), "-- | 00:00:00 | 5s | 1s | 6s")
 end
 
 do -- everything that a session holds after a minute
@@ -4426,7 +4580,14 @@ for _, isSmall in ipairs({ false, true }) do -- the X, in both forms
   expectHint("paused", "Your session is kept.")
   clickMain()
   expectHint("resumed", "Your session keeps running.")
+  -- "Button switched off", also while the player points at the X
+  game.switchMinimapButton(false)
+  reopen = "Reopen this window from the game's addon list at the minimap."
+  expectHint("running, without the button", "Your session keeps running.")
   frame.resetButton.scripts.OnClick(frame.resetButton, "LeftButton", false)
+  expectHint("after Reset, without the button")
+  game.switchMinimapButton(true)
+  reopen = "Reopen this window with its button at the minimap."
   expectHint("after Reset")
 end
 

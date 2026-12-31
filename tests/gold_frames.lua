@@ -3,11 +3,12 @@
 
 local standIns = ...
 
--- Everything of the game that only the gold tracker needs, for the globals of a test: the words for a length of time.
+-- Everything of the game that only the gold tracker needs, for the globals of a test: the words for a length of time,
+-- and two of the list of loot, for an item that no vendor buys and for one that is still loading.
 function standIns.newGoldGlobals()
   return {
     HOURS_ABBR = "%d |4Hr:Hr;", MINUTES_ABBR = "%d |4Min:Min;", TIME_UNIT_DELIMITER = " ",
-    LESS_THAN_ONE_MINUTE = "< 1 minute",
+    LESS_THAN_ONE_MINUTE = "< 1 minute", ITEM_UNSELLABLE = "No sell price", SEARCH_LOADING_TEXT = "Loading...",
   }
 end
 

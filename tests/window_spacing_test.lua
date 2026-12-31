@@ -1,0 +1,652 @@
+-- Run from the repo root: luajit tests/window_spacing_test.lua
+-- Sees to it that nothing collides in our windows. Loads the files of GoblinHubGold.toc, brings the tracker, its
+-- history and the list of loot into many states with the functions of the addon, takes the edges of everything that the
+-- player sees there, and compares each two parts with the least distance between them.
+-- The distances and how wide texts are stand in tests/spacing.lua, and the sizes of the windows here. Never take a
+-- number from the addon: a wrong one there has to be found here. Each pair that is too near is named once, with its
+-- worst case, and the test stops at the end.
+
+local standIns = dofile("tests/own_frames.lua")
+standIns.add("session_frames", "tsm_frames", "gold_frames")
+local strict = standIns.strict
+local toc = standIns.readToc()
+local spacing = dofile("tests/spacing.lua")
+local findAll, measure = spacing.findAll, spacing.measure
+
+-- The game with the addon in one language. Returns {
+--   created: every object of the addon
+--   getLineHeight(text), getLines(text): how high its letters are, and how many lines it has and how wide they are
+--   setSize(word), setColorblind(isColorblind)
+--   switchTSM(isOn): what the options page does with the switch for TradeSkillMaster, TSM for short. It runs and has
+--     prices, but is switched off here until a test changes that.
+--   playSession(session): the tracker takes over this saved session and draws it, nil for the one before
+--   playHistory(entries): the history opens with these entries
+--   openLoot(entry): the list of loot opens anew with this entry, nil for the session of the gold tracker
+--   lootCoins(): the running session gets 5 copper
+--   enter(name): the character goes into this dungeon, or out of it for nil
+--   has24Hours: how the clock of the game is set, for a test to change before openLoot
+-- } and in the fields tracker, history and loot the three windows.
+-- isPlain: true for a game in which the tracker does not know its two notes about another dungeon
+local function newGame(language, isPlain)
+  local game = { sounds = {}, isColorblind = false }
+  local created, Own, createFrame = standIns.newFrames(game)
+  local uiParent = createFrame()
+  uiParent:SetSize(6000, 3000) -- so that no window is held at an edge
+  standIns.addPlaces(game, Own, uiParent)
+  local getFontInfo, getLineHeight = standIns.addFonts(Own, spacing.FONT_HEIGHTS)
+  local getLines = spacing.addTexts(Own, getLineHeight)
+  function Own:SetAtlas(atlas) self.atlas = atlas end
+  function Own:GetStatusBarTexture()
+    self.filling = self.filling or self:CreateTexture()
+    return self.filling
+  end
+
+  -- As in own_frames.lua, but it goes only over what has such a handler, because this runs many thousand times.
+  local listeners, isListening = {}, {}
+  local function addListener(object)
+    if not isListening[object] and (object.scripts.OnShow or object.scripts.OnHide) then
+      isListening[object] = true
+      table.insert(listeners, object)
+    end
+  end
+  for _, name in ipairs({ "SetScript", "HookScript" }) do
+    local set = Own[name]
+    Own[name] = function(self, ...)
+      set(self, ...)
+      addListener(self)
+    end
+  end
+  function Own:SetShown(shown)
+    if self.shown == shown then return end
+    local script, changing = shown and "OnShow" or "OnHide", {}
+    for _, object in ipairs(listeners) do
+      if object.scripts[script] and object:IsVisible() ~= shown then table.insert(changing, object) end
+    end
+    self.shown = shown
+    for _, object in ipairs(changing) do
+      if object:IsVisible() == shown then object.scripts[script](object) end
+    end
+  end
+
+  -- As Blizzard_SharedXML/FormattingUtil.lua:72 writes it, with the strings of the client dump for its coins
+  local function getMoneyString(copper, separatesThousands)
+    local parts = {}
+    for index, coin in ipairs({ { 10000, "Gold" }, { 100, "Silver" }, { 1, "Copper" } }) do
+      local count = math.floor(copper / coin[1])
+      copper = copper % coin[1]
+      if count > 0 or index == 3 and #parts == 0 then
+        local digits = ("%d"):format(count)
+        if separatesThousands and count > 999 then
+          digits = digits:reverse():gsub("(%d%d%d)", "%1 "):reverse():gsub("^ ", ""):gsub(" ", language.separator)
+        end
+        table.insert(parts, digits .. (game.isColorblind and language.units[index]
+          or "|TInterface\\MoneyFrame\\UI-" .. coin[2] .. "Icon:0:0:2:0|t"))
+      end
+    end
+    return table.concat(parts, " ")
+  end
+
+  local callbacks = {}
+  local function registerCallback(_, event, func, owner)
+    callbacks[event] = callbacks[event] or {}
+    callbacks[event][owner] = func
+  end
+  local function unregisterCallback(_, event, owner) callbacks[event][owner] = nil end
+  local function doNothing() end
+  local gold = { r = 1, g = 0.8, b = 0 }
+  local tsmGlobals, tsm = standIns.newTSMGlobals()
+  tsm.run()
+  local globals = {
+    ipairs = ipairs, pairs = pairs, next = next, type = type, tonumber = tonumber, table = table, math = math,
+    UIParent = uiParent, UISpecialFrames = {}, SlashCmdList = {},
+    GetTime = function() return 1000 end, GetServerTime = function() return 1797854400 end, -- 21 December 2026
+    UnitName = function() return "Thornwick" end, GetRealZoneText = function() return "Duskwood" end,
+    issecretvalue = function() return false end,
+    C_Timer = { NewTicker = function() return { Cancel = doNothing } end, After = doNothing }, -- no time passes here
+    ChatFrameUtil = { DisplaySystemMessageInPrimary = doNothing },
+    PlaySound = doNothing, SOUNDKIT = {},
+    GetMoneyString = getMoneyString, HOURS_MINUTES_SECONDS = "%.2d:%.2d:%.2d",
+    TextSizeManager = { GetScale = function() return 1 end }, GetFontInfo = getFontInfo,
+    EventRegistry = {
+      RegisterCallback = registerCallback, UnregisterCallback = unregisterCallback,
+      TriggerEvent = standIns.newTrigger(callbacks),
+    },
+    CVarCallbackRegistry = { RegisterCallback = registerCallback, UnregisterCallback = unregisterCallback },
+    COPPER_PER_SILVER = 100, COPPER_PER_GOLD = 10000, NORMAL_FONT_COLOR = gold,
+    START = "Start", RESET = "Reset", ITEMS = "Items", TOTAL = "Total", SELL_PRICE = "Sell Price",
+    RETRIEVING_ITEM_INFO = "Retrieving item information", QUEUED_STATUS_SUSPENDED = "Paused",
+
+    ContainerFrameCombinedBags = strict("bag window", { IsVisible = function() return false end }),
+    NUM_CONTAINER_FRAMES = 0,
+    Enum = strict("Enum", {
+      ItemQuality = { Poor = 0, Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5 },
+      StatusBarInterpolation = { ExponentialEaseOut = 1 },
+    }),
+    C_Item = strict("C_Item", { -- the two items of the language, by their numbers, and any other is still loading
+      GetItemInfoInstant = function(link)
+        local id = tonumber(link:match("item:(%d+)"))
+        return id, "", "", "", "icon", 0, 0
+      end,
+      GetItemInfo = function(link)
+        local name = language.items[tonumber(link:match("item:(%d+)"))]
+        if name then return name, link, 1 end
+      end,
+    }),
+    ColorManager = { GetColorDataForItemQuality = function() return gold end },
+    NineSliceUtil = { UpdateCornerCropping = doNothing },
+  }
+  for _, more in ipairs({
+    (standIns.newHistoryGlobals(createFrame, game)), standIns.newOptionsGlobals(game, createFrame, uiParent),
+    standIns.newGoldGlobals(), (standIns.newTooltip(gold)), tsmGlobals, standIns.texts.English, language.texts,
+  }) do
+    for name, value in pairs(more) do globals[name] = value end
+  end
+  function globals.CreateFrame(frameType, name, parent, template)
+    local frame = createFrame(frameType, name, parent, template)
+    if template == "DefaultPanelFlatTemplate" then
+      frame.TitleContainer.height = 20 -- Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml:486-491
+      frame:SetTitleOffsets(30, -24)
+    end
+    return frame
+  end
+  function globals.FormatShortDate(day, month, year)
+    if language.name == "English" then return ("%d/%02d/%02d"):format(month, day, year) end
+    return ("%d.%02d.%02d"):format(day, month, year)
+  end
+
+  local writable = standIns.newWritable(toc)
+  standIns.addMinimap(game, globals, writable, created, uiParent)
+  local environment = strict("_G", globals, writable)
+  globals._G = environment
+  local ns = {}
+  standIns.loadFiles(game, toc, environment, ns)
+  for _, object in ipairs(created) do addListener(object) end -- those that a template has given a handler
+  if isPlain then ns.LAST_SAVED, ns.START_SAVES = "", "" end
+
+  local function fire(event, ...)
+    for index = 1, #created do
+      local frame = created[index]
+      if frame.events[event] then frame.scripts.OnEvent(frame, event, ...) end
+    end
+  end
+  -- As after another Text Size, which measures and draws an open window anew
+  local function drawAnew(window) callbacks["GoblinHubGold.TextSize"][window](window) end
+
+  writable.GoblinHubGoldDB, writable.GoblinHubGoldCharacterDB = true, true
+  globals.GoblinHubGoldDB = {}
+  local saved = { window = { isOpen = true }, trackerTSM = false }
+  globals.GoblinHubGoldCharacterDB = saved
+  fire("ADDON_LOADED", "GoblinHubGold")
+  fire("PLAYER_ENTERING_WORLD", true, false)
+
+  game.created, game.getLineHeight, game.getLines = created, getLineHeight, getLines
+  game.tracker, game.history, game.loot = game.GoblinHubGoldTracker, game.GoblinHubGoldHistory, game.GoblinHubGoldLoot
+  for _, window in ipairs({ game.tracker, game.history, game.loot }) do
+    window.isPlaced = true -- dragged by the player, so that none looks for its place
+  end
+
+  function game.setSize(word)
+    globals.GoblinHubGoldDB.textSize = word
+    ns.applyTextSize()
+  end
+  function game.setColorblind(isColorblind) game.isColorblind = isColorblind end
+  game.switchTSM = ns.switchTrackerTSM
+  function game.playSession(session)
+    saved.session = session
+    fire("PLAYER_ENTERING_WORLD", false, true) -- a reload, after which a running session goes on
+    drawAnew(game.tracker)
+  end
+  function game.playHistory(entries)
+    globals.GoblinHubGoldDB.history = entries
+    if not game.history:IsShown() then ns.toggleHistory(game.tracker) end
+    drawAnew(game.history)
+  end
+  function game.openLoot(entry)
+    game.closeLoot()
+    ns.toggleLoot(game.tracker, entry)
+  end
+  function game.closeLoot() game.GoblinHubGoldLoot:Hide() end
+  function game.lootCoins() fire("CHAT_MSG_MONEY", "You loot 5 Copper") end
+  function game.enter(name)
+    game.instance = name and { name, "party" }
+    fire("ZONE_CHANGED_NEW_AREA")
+  end
+  function game.press(button) button.scripts.OnClick(button, "LeftButton", false) end
+  return game
+end
+
+-- Call it again when there are new rows.
+local function describeLoot(game, window)
+  local parts = spacing.newParts()
+  local content = window.content
+  parts.add(window.title, "title", "the title")
+  parts.add(window.closeButton, "corner", "the X of the window", nil, { margin = 4, sideMargin = 4 }) -- clear margins
+  parts.add(window.number, "number", "the number", nil, { isCentered = true })
+  parts.known[window.light] = true
+  local second = window.secondLine
+  parts.add(second.name, "secondWord", '"Auction" below the number', second)
+  parts.add(second.sum, "secondSum", "the sum below the number", second,
+    { isCentered = true, startsAt = parts[#parts] })
+  parts.add(window.upperLine, "thinLine", "the upper thin line")
+  parts.add(window.lowerLine, "thinLine", "the lower thin line")
+
+  local function textsIn(font) -- without the one that only measures
+    return findAll(game, function(object) return object.parent == content and object.font == font end)
+  end
+  local zone, vendorHead = unpack(textsIn("GoblinHubGoldFontNormal"))
+  -- The other head stands in what answers to pointing at it, which has no picture of its own at rest.
+  local secondHead = findAll(game, function(object)
+    return object.font == "GoblinHubGoldFontNormal" and object.text == "Auction" and object.parent ~= second
+      and object.parent.parent == content
+  end)[1]
+  spacing.addZone(parts, zone, "the session")
+  parts.add(vendorHead, "head", "the head of the first values", "heads")
+  parts.add(secondHead, "head", "the head of the second values", "heads")
+  local newButton = findAll(game, function(object)
+    return object.frameType == "Button" and object.parent == content
+  end)[1]
+  parts.known[newButton] = true
+  parts.add(newButton.arrow, "arrow", 'the arrow of "3 new"', "heads")
+  parts.add(newButton.label, "newWord", '"3 new"', "heads")
+  parts.newWord = newButton.label
+  local allFacts = findAll(game, function(object) return object.parent == content and rawget(object, "day") end)
+  spacing.addFacts(parts, allFacts[1], "the session")
+  local started, note = unpack(textsIn("GoblinHubGoldFontHighlightSmall"))
+  parts.add(started, "note", "when it was started", nil, { isCentered = true })
+  parts.add(textsIn("GoblinHubGoldFontHighlight")[1], "note", "the sentence", nil, { isCentered = true })
+  parts.add(note, "note", "the note", nil, { isCentered = true })
+
+  parts.firstValues = {} -- which end a line only without TSM
+  local rows = findAll(game, function(object) return object.parent == window.list and rawget(object, "parts") end)
+  for _, row in ipairs(rows) do
+    parts.add(row.time, "lootTime", "the time of a line", row)
+    parts.add(row.icon, "listIcon", "the icon of a line", row)
+    parts.add(row.name, "listName", "the name in a line", row)
+    parts.add(row.count, "count", "the count in a line", row)
+    parts.add(row.vendor, "value", "the first value of a line", row)
+    table.insert(parts.firstValues, parts[#parts])
+    parts.add(row.second, "value", "the second value of a line", row, { isAtEnd = true })
+    parts.add(row.day, "fact", "a day in the list", row)
+  end
+  parts.list = window.list
+  parts.rightMargin, parts.amountMargin = 12, 30 -- the scroll bar stands behind the values
+  return parts
+end
+
+-- The cases
+
+local case -- what is played at the moment: { language, size, isColorblind, what, hasTSM }
+local wrongSizes = {} -- a line for each case in which the list of loot has another size than LOOT_SIZES
+
+local function gold(amount, silver, copper) return amount * 10000 + (silver or 0) * 100 + (copper or 0) end
+local AMOUNTS = { 1, gold(99, 99, 99), gold(1234), gold(88888, 88, 88), gold(1234567) }
+local AMOUNTS_IN_WORDS = {
+  "1 copper", "99 gold 99 silver 99 copper", "1,234 gold", "88,888 gold 88 silver 88 copper", "1,234,567 gold",
+}
+local TIMES = { 59 * 60, 100 * 3600 - 1, 100 * 3600 }
+local SIZES = { "small", "medium", "large", "extraLarge", "huge", "gigantic" }
+local FORMS = { "large", "small" }
+-- Of the gold tracker without a session, in English and with coins: large and small, without TSM and with it. At 200%
+-- the row with the usual amount is wider than the buttons. Its parts: 24 + 8 for the icon, 69 for "Coins", 16, 112 for
+-- the gold, 8, 62 for the silver, 8 and 62 for the copper, and 32 for the edges. With TSM the widest name is "Auction"
+-- with 90, which makes 422.
+local WINDOW_SIZES = {
+  medium = { { "269 254", "269 84" }, { "269 294", "269 100" } },
+  gigantic = { { "401 352", "401 122" }, { "422 418", "422 152" } },
+}
+
+local function newSession(seconds, isRunning, fields)
+  local session = { activeSeconds = seconds, runningSince = isRunning and 1000 or nil, waiting = {}, coins = 0,
+    items = 0, isIncomplete = false }
+  for key, value in pairs(fields or {}) do session[key] = value end
+  return session
+end
+-- With TSM. second: its sum by the prices of TSM, amount: by those of a vendor. More in fields as for newSession
+local function newSecondSession(seconds, isRunning, amount, second, fields)
+  local session = newSession(seconds, isRunning, fields)
+  session.items, session.secondMore, session.lines = amount, second - amount, {}
+  return session
+end
+
+-- plain: the same game without the two notes about another dungeon
+local function playTracker(game, plain, language)
+  local window = game.tracker
+  local parts = spacing.describeTracker(game, window)
+  local function measureForms(what)
+    case.what = what .. (case.hasTSM and ", with TSM" or "")
+    for index, form in ipairs(FORMS) do
+      measure(game, window, parts, ("the %s gold tracker"):format(form))
+      standIns.clickArrow(window, index == 1 and "Minimize" or "Maximize")
+    end
+  end
+  local function expectSizes()
+    local sizes = WINDOW_SIZES[case.size]
+    if not sizes or case.language ~= "English" or case.isColorblind then return end
+    for index, form in ipairs(FORMS) do
+      local size = window.width .. " " .. window.height
+      local expected = sizes[case.hasTSM and 2 or 1][index]
+      assert(size == expected, ("the %s gold tracker%s at %s: %s instead of %s"):format(form,
+        case.hasTSM and " with TSM" or "", case.size, size, expected))
+      standIns.clickArrow(window, index == 1 and "Minimize" or "Maximize")
+    end
+  end
+  local function play(what, session)
+    game.playSession(session)
+    measureForms(what)
+  end
+
+  if not game.hasPlayed then -- only once, because the addon keeps its session until Reset
+    play("no session after a login")
+  end
+  for index, amount in ipairs(AMOUNTS) do
+    for _, seconds in ipairs(TIMES) do
+      local what = ("%s in %d seconds"):format(AMOUNTS_IN_WORDS[index], seconds)
+      play(what .. ", running", newSession(seconds, true, { coins = amount, hasShare = true }))
+      play(what .. ", paused and loading", newSession(seconds, false, { items = amount, waiting = { link = 1 } }))
+    end
+    play(AMOUNTS_IN_WORDS[index] .. " in the first minute", newSession(30, true, { coins = amount }))
+  end
+  play("1,000 hours, paused and incomplete",
+    newSession(1000 * 3600, false, { coins = AMOUNTS[4], items = AMOUNTS[4], isIncomplete = true }))
+  play("an hour without loot", newSession(3600))
+  game.press(window.resetButton)
+  play("no session after Reset")
+  expectSizes()
+
+  -- With TSM: the line below the number and the row below Total, each amount once beside the same one and once beside
+  -- the one from the other end of the list, and every note.
+  case.hasTSM = true
+  game.switchTSM(true)
+  measureForms("switched on without a session")
+  expectSizes()
+  for index, amount in ipairs(AMOUNTS) do
+    for _, other in ipairs({ index, #AMOUNTS + 1 - index }) do
+      local second = AMOUNTS[other]
+      local of = ("%s, and %s by TSM"):format(AMOUNTS_IN_WORDS[index], AMOUNTS_IN_WORDS[other])
+      for _, seconds in ipairs(TIMES) do
+        local what = ("%s, in %d seconds"):format(of, seconds)
+        play(what .. ", running", newSecondSession(seconds, true, amount, second, { secondMissed = true }))
+        play(what .. ", paused and loading",
+          newSecondSession(seconds, false, amount, second, { waiting = { link = 1 } }))
+      end
+      play(of .. ", in the first minute", newSecondSession(30, true, amount, second))
+      play(of .. ", in the first full minute", newSecondSession(60, true, amount, second, { hasShare = true }))
+    end
+  end
+  -- The highest sum there can be, 200,000,000 gold, in the shortest time that has a value per hour, and one too high
+  play("the highest sum", newSecondSession(60, true, 1, 2e12))
+  play("a sum too high", newSecondSession(3600, false, 1, 2e12, { coins = 1, isIncomplete = true }))
+  for what, session in pairs({
+    ["saved"] = newSecondSession(3600, false, AMOUNTS[2], AMOUNTS[3]), ["too short"] = newSession(59),
+    ["nothing"] = newSession(3600), ["0 copper per hour"] = newSession(3600 * 24, false, { coins = 1 }),
+  }) do
+    game.playSession(session)
+    game.press(window.resetButton)
+    measureForms("no session after Reset, " .. what)
+  end
+
+  -- The two notes about another dungeon, without TSM and with it: right behind the door, and while a session is paused
+  -- there, where the button says "Start". Neither makes the window larger than it would be without them, large and
+  -- small.
+  for _, hasTSM in ipairs({ false, true }) do
+    case.hasTSM = hasTSM or nil
+    for text, isRunning in pairs({
+      ["Your last session was saved."] = true, ["Start saves this session first."] = false,
+    }) do
+      local sizes = {}
+      for index, of in ipairs({ game, plain }) do
+        of.switchTSM(hasTSM)
+        if not isRunning then of.enter(language.zones[2]) end
+        of.playSession(newSession(3600, isRunning, { coins = AMOUNTS[2], zones = {} }))
+        if isRunning then of.enter(language.zones[2]) end
+        if of == game then
+          assert(window.note.text == text, "the note behind a door: " .. window.note.text)
+          local word = window.mainButton.text
+          assert(word == (isRunning and "Pause" or language.texts and language.texts.START or "Start"), word)
+        end
+        sizes[index] = ""
+        for _, action in ipairs({ "Minimize", "Maximize" }) do
+          sizes[index] = sizes[index] .. ("%g by %g, "):format(of.tracker.width, of.tracker.height)
+          standIns.clickArrow(of.tracker, action)
+        end
+      end
+      assert(sizes[1] == sizes[2], ("%s at %s: with the note %s, without it %s"):format(language.name, case.size,
+        sizes[1], sizes[2]))
+      measureForms('with "' .. text .. '"')
+      for _, of in ipairs({ game, plain }) do
+        of.press(of.tracker.resetButton)
+        of.enter(nil)
+      end
+    end
+  end
+  spacing.expectAllKnown(game, window, parts)
+  game.playSession()
+  game.switchTSM(false)
+  case.hasTSM = nil
+  game.hasPlayed = true
+end
+
+-- seconds: 1 hour if left out. zones: of the entry, as standIns.spendIn takes them
+local function newEntry(copper, character, isIncomplete, seconds, ...)
+  return standIns.spendIn({
+    startedAt = 1797854400, character = character, seconds = seconds or 3600, copper = copper,
+    isIncomplete = isIncomplete or false,
+  }, ...)
+end
+
+local function playHistory(game, language)
+  local open, dungeon, mixed = language.zones[1], language.zones[2], language.zones[3]
+  local OPEN, DUNGEON, RAID = { open, 3600 }, { dungeon, 3600, "party" }, { "Molten Core", 3600, "raid" }
+  local PLUS, VISIT, RAID_VISIT = { mixed, 2400 }, { dungeon, 1200, "party" }, { "Molten Core", 1200, "raid" }
+  local lists = {
+    { "nothing saved", {} },
+    { "one session of 1 copper", { newEntry(1, "Al", false, nil, OPEN) } },
+    { "one session of 99 gold 99 silver, in a dungeon",
+      { newEntry(gold(99, 99, 99), "Thornwick", true, nil, DUNGEON) } },
+    { "one session of 1,234,567 gold, with a dungeon",
+      { newEntry(gold(1234567), "Grimhollow", true, nil, PLUS, VISIT) } },
+    { "four sessions", {
+      newEntry(gold(1234), "Al", true, nil, PLUS, RAID_VISIT),
+      newEntry(gold(88888, 88), "Grimhollow", false, nil, DUNGEON),
+      newEntry(gold(0, 88, 88), "Thornwick", true, 100 * 3600, DUNGEON),
+      newEntry(gold(88, 88), "Al", true, nil, DUNGEON),
+    } },
+    { "six sessions", {
+      newEntry(gold(88, 88), "Thornwick", false, nil, OPEN), newEntry(gold(99, 99, 99), "Al", true, nil, PLUS, VISIT),
+      newEntry(gold(1234, 88), "Grimhollow", true, nil, DUNGEON), newEntry(1, "Al", false, nil, RAID),
+      newEntry(gold(88888, 88, 88), "Thornwick", true, 59 * 60, OPEN), newEntry(gold(0, 99), "Al", false, nil, OPEN),
+    } },
+    { "three sessions of 0 copper per hour", {
+      newEntry(0, "Grimhollow", true, nil, PLUS, VISIT), newEntry(0, "Al", false, nil, DUNGEON),
+      newEntry(1, "Thornwick", true, 100 * 3600, OPEN),
+    } },
+    { "one session of 8 gold 8 silver", { newEntry(gold(8, 8), "Al", false, nil, OPEN) } },
+  }
+  local window, name = game.history, "the gold history"
+  local parts, objects
+  for _, list in ipairs(lists) do
+    game.playHistory(list[2])
+    if objects ~= #game.created then -- there are new rows
+      parts, objects = spacing.describeHistory(game, window), #game.created
+      spacing.expectAllKnown(game, window, parts)
+    end
+    local hasScrollBar = #list[2] > 5
+    case.what = list[1]
+    measure(game, window, parts, name, hasScrollBar)
+    for index, row in ipairs(parts.list.getRows()) do
+      row.scripts.OnEnter(row)
+      case.what = ("%s, pointing at row %d"):format(list[1], index)
+      assert(row.delete:IsVisible(), "a row without its X")
+      assert(row.largerCoin.text .. row.smallerCoin.text ~= "", "a row without its amount")
+      measure(game, window, parts, name, hasScrollBar)
+      row.scripts.OnLeave(row)
+    end
+  end
+end
+
+-- The list of loot. Its sizes in English: the width with 24 hours, with 12 hours and the same two with TSM, and the
+-- heights without and with it. With coins in place of letters each column is wider, because "88 88 88" is: three coins
+-- of 17.75 instead of the letters of 7.5, 6.8 and 6.8, times 14 / 15, so 99.35 instead of 69.35, which is 30 more at
+-- 100% and 60 at 200%. The columns leave more room than the longest note needs. With 24 hours and letters at 200% that
+-- is 89 + 10 + 20 + 6 + 225 + 12 + 139 + 48.
+local LOOT_SIZES = {
+  medium = { letters = { 361, 380, 447, 466 }, coins = { 391, 410, 507, 526 }, heights = { 392, 412 } },
+  gigantic = { letters = { 549, 588, 704, 743 }, coins = { 609, 648, 824, 863 }, heights = { 578, 612 } },
+}
+local EGG, PATTERN, UNKNOWN_ITEM = "item:1::::::::20:1491", "item:2::::::::20:1491", "item:3::::::::20:1491"
+local LOOTED_AT = 1797854400 -- 21 December 2026
+
+local function playLoot(game, language)
+  local window, name = game.loot, "the list of loot"
+  local parts, objects
+  local function measureList(what, rowCount)
+    if objects ~= #game.created then -- there are new rows
+      parts, objects = describeLoot(game, window), #game.created
+      spacing.expectAllKnown(game, window, parts)
+    end
+    local hasSecond = window.secondLine:IsShown()
+    for _, part in ipairs(parts.firstValues) do part.isAtEnd = not hasSecond end
+    case.what = ("%s, %s hours%s"):format(what, game.has24Hours and 24 or 12, hasSecond and ", with TSM" or "")
+    measure(game, window, parts, name, (rowCount or 0) > 10)
+  end
+
+  -- Each amount in either column, for coins, a share and an item with each of its names, from 1 to 1,000 of it
+  local lines, count = {}, 1
+  local function add(line) table.insert(lines, LOOTED_AT + #lines * 61 .. " " .. line) end
+  for index, amount in ipairs(AMOUNTS) do
+    add(amount)
+    add(amount .. " s")
+    for _, item in ipairs({ EGG, PATTERN, UNKNOWN_ITEM }) do
+      add(("%.0f %.0f %d %s"):format(amount, AMOUNTS[#AMOUNTS + 1 - index], count, item))
+      count = count % 1000 * 10
+      add(("%.0f - 1 %s"):format(amount, item))
+    end
+  end
+  for _, item in ipairs({ EGG, PATTERN }) do
+    add("0 - 2 " .. item)
+    add("0 1234 1 " .. item)
+    add("? - 12 " .. item)
+    add("x - 1 " .. item)
+  end
+  local function newSaved(fields, ...)
+    local entry = newEntry(gold(88888, 88, 88), "Thornwick", false, nil, ...)
+    for key, value in pairs(fields) do entry[key] = value end
+    return entry
+  end
+  local OPEN, DUNGEON = { language.zones[1], 3600 }, { language.zones[2], 3600, "party" }
+  local PLUS, VISIT = { language.zones[3], 2400 }, { language.zones[2], 1200, "party" }
+  -- Nothing in these is wider than what there is always room for.
+  local FEW = { LOOTED_AT .. " 888888", ("%d 8800 88 3 %s"):format(LOOTED_AT, PATTERN) }
+  local TWO_DAYS = { LOOTED_AT .. " 5", LOOTED_AT + 3600 * 24 .. " 8888", LOOTED_AT + 3600 * 25 .. " 1 s" }
+  local LOADING_LINE = LOOTED_AT .. " ? - 10 " .. UNKNOWN_ITEM
+
+  local sizes = language.name == "English" and LOOT_SIZES[case.size]
+  local function expectSize(index)
+    if not sizes then return end
+    local width = sizes[case.isColorblind and "letters" or "coins"][index]
+    local height = sizes.heights[index > 2 and 2 or 1]
+    -- At most 1 off, because each part is rounded up by itself.
+    if math.abs(window.width - width) > 1 or window.height ~= height then
+      table.insert(wrongSizes, ("the size of the list of loot, %s: %g %g instead of %d %d"):format(
+        spacing.getCaseName(), window.width, window.height, width, height))
+    end
+  end
+
+  for _, hasTSM in ipairs({ false, true }) do
+    game.switchTSM(hasTSM)
+    for _, has24Hours in ipairs({ true, false }) do
+      game.has24Hours = has24Hours
+      local sizeCase = (hasTSM and 2 or 0) + (has24Hours and 1 or 2)
+
+      -- The running session. Every state with a line of the usual width, and those without one, has the same size.
+      local function newLoot(isRunning, fields)
+        local session = newSession(3600, isRunning, fields)
+        session.startedAt, session.lines = LOOTED_AT, session.lines or FEW
+        return session
+      end
+      for what, session in pairs({
+        ["running"] = newLoot(true, { coins = 888888 }),
+        ["paused, and TSM was off"] = newLoot(false, { items = 888888, secondMore = 5, secondMissed = true }),
+        ["just started"] = newLoot(true, { lines = {} }),
+        ["cut"] = newLoot(true, { coins = 1, isCut = true }),
+        ["loading"] = newLoot(true, { coins = 88, lines = { LOADING_LINE },
+          waiting = { ["|H" .. UNKNOWN_ITEM .. "|h"] = 10 } }),
+        ["two days"] = newLoot(true, { coins = 8894, lines = TWO_DAYS }),
+      }) do
+        game.playSession(session)
+        game.openLoot()
+        measureList(what)
+        expectSize(sizeCase)
+      end
+      for _, amount in ipairs(AMOUNTS) do
+        game.playSession(newLoot(true, { items = amount, secondMore = 1234567 }))
+        game.openLoot()
+        measureList("a sum of " .. amount)
+      end
+      -- What waits while the player reads. Four digits only once for each language, because each one is looted here.
+      local isLongest = case.size == "gigantic" and hasTSM and has24Hours
+      game.playSession(newLoot(true, { items = gold(88888, 88, 88), lines = { unpack(lines) } }))
+      game.openLoot()
+      window.list.scroll(5)
+      for index = 1, isLongest and 1000 or 3 do
+        game.lootCoins()
+        if index <= 3 or index == 1000 then
+          measureList(index .. " new", #lines)
+          assert(parts.newWord:IsVisible() and parts.newWord.text == index .. " new", "nothing waits")
+        end
+      end
+      game.playSession(newSession(30))
+      game.press(game.tracker.resetButton)
+      game.openLoot()
+      measureList("no session")
+      expectSize(sizeCase)
+
+      -- Saved sessions
+      for what, entry in pairs({
+        ["saved, incomplete"] = newSaved({ lines = FEW, isIncomplete = true, secondMore = 5 }, OPEN),
+        ["saved, in a dungeon"] = newSaved({ lines = FEW, isIncomplete = true, secondMore = 5, isCut = true },
+          DUNGEON),
+        ["saved, with a dungeon"] = newSaved({ lines = FEW, secondMore = 5, secondMissed = true }, PLUS, VISIT),
+        ["saved, its price never came"] = newSaved({ lines = { LOADING_LINE }, secondMore = 0 }, OPEN),
+        ["saved without a list"] = newSaved({}, DUNGEON),
+        ["dropped"] = newSaved({ isDropped = true, secondMore = 5, secondMissed = true }, PLUS, VISIT),
+      }) do
+        game.openLoot(entry)
+        measureList(what)
+      end
+      game.openLoot(newSaved({ lines = lines, secondMore = 5 }, OPEN))
+      for step = 0, #lines - 10, 10 do
+        measureList("scrolled by " .. step, #lines)
+        window.list.scroll(10)
+      end
+      for index, row in ipairs(window.list.getRows()) do
+        row.scripts.OnEnter(row)
+        measureList("pointing at line " .. index, #lines)
+        row.scripts.OnLeave(row)
+      end
+    end
+  end
+  game.switchTSM(false)
+  game.closeLoot()
+end
+
+for _, language in ipairs(spacing.LANGUAGES) do
+  local game, plain = newGame(language), newGame(language, true)
+  for _, size in ipairs(SIZES) do
+    for _, isColorblind in ipairs({ false, true }) do
+      for _, of in ipairs({ game, plain }) do
+        of.setColorblind(isColorblind)
+        of.setSize(size)
+      end
+      case = { language = language.name, size = size, isColorblind = isColorblind }
+      spacing.case = case
+      playTracker(game, plain, language)
+      playHistory(game, language)
+      playLoot(game, language)
+    end
+  end
+end
+
+spacing.expectNoFaults(wrongSizes)
+assert(#wrongSizes == 0, "the size of the list of loot:\n" .. table.concat(wrongSizes, "\n"))
+print(("window_spacing_test: ok, %d cases"):format(spacing.caseCount))

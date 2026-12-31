@@ -2518,14 +2518,14 @@ end
 -- The way from a message to the second value: quality and how the item binds come from the client.
 for name, case in pairs({
   ["never binds"] = { { 1, 0 }, "9900" }, ["binds when equipped"] = { { 2, 2 }, "9900" },
-  ["binds when picked up"] = { { 2, 1 }, "nil" }, ["gray"] = { { 0, 0 }, "nil" }, ["not told"] = { {}, "nil" },
+  ["binds when picked up"] = { { 2, 1 }, "0" }, ["gray"] = { { 0, 0 }, "0" }, ["not told"] = { {}, "0" },
 }) do
   local game = newMarket()
   game.kinds[SWORD] = case[1]
   game.lootItem(SWORD)
   expectEqual("loot that " .. name .. ", values", game.values(), "-- | 00:00:00 | 0c | 1s | 1s")
   expectEqual("loot that " .. name .. ", the second value", game.second(), case[2])
-  expectIncomes("loot that " .. name, game.lines(), { 0, (case[2] == "nil" and "100 -" or "100 10000") .. " 1 "
+  expectIncomes("loot that " .. name, game.lines(), { 0, (case[2] == "0" and "100 -" or "100 10000") .. " 1 "
     .. SWORD_PART })
 end
 
@@ -2547,7 +2547,7 @@ do -- Each value of Enum.ItemBind and an unknown one, and what the game does not
       if isCounted then more = more + 9900 end
       game.tsm.takeCounts()
       game.lootItem(link)
-      expectEqual("binds: " .. at, game.second(), more > 0 and tostring(more) or "nil")
+      expectEqual("binds: " .. at, game.second(), tostring(more))
       expectEqual("what is asked, binds: " .. at, game.tsm.takeCounts(),
         isCounted and "GetCustomPriceValue 1, ToItemString 1" or "")
     end
@@ -2706,7 +2706,7 @@ do -- The fifth error in the middle of what one frame has brought: the item behi
   game.nextFrame()
   expectEqual("six errors in one frame, items", game.session().items, 600)
   expectEqual("six errors in one frame, errors", game.tsm.errors, 5)
-  expectEqual("six errors in one frame", game.second(), "nil, some missed")
+  expectEqual("six errors in one frame", game.second(), "0, some missed")
 end
 
 do -- TSM gets its prices in the middle of a session. No is asked again each time.
@@ -3407,6 +3407,98 @@ do
   game.press("Reset")
   expectEqual("switched on after the update, saved", game.entry(1).copper .. " " .. game.second(1),
     "5200 9900, some missed")
+end
+
+-- Points at the session in the history that was started last, with the second value off and on. perHour: what the
+-- tooltip says of it then, nil for nothing. hasMissed: whether some loot was counted while it was off
+local function expectSaved(at, game, perHour, hasMissed)
+  local function read(isOn)
+    game.switchTSM(isOn)
+    game.moveMouse(game.GoblinHubGoldHistory.list.getRows()[1])
+    local text = game.tooltip()
+    game.moveMouse()
+    return text
+  end
+  local added = ""
+  if perHour then
+    added = "Auction Value per Hour: " .. perHour .. " (gold)"
+      .. (hasMissed and "\n\n" .. SECOND_MISSED .. " (white)" or "") .. AUCTION_NOTE .. "\n\n"
+  end
+  game.press("History")
+  local places, click = read(false):match("^(.-)(<Click to show loot> %(green%))$")
+  assert(click and not places:find("[Aa]uction"), "the saved session while it is off" .. at)
+  expectEqual("the saved session while it is on" .. at, read(true), places .. added .. click)
+end
+
+-- The second value is on, and the player switches it off before the session ends: with the switch or with Defaults, and
+-- then with Reset or at the door of another dungeon. What was counted with it keeps it, also if no item had a price.
+for name, case in pairs({ -- how many swords before and after the click, which are bound, and what is saved
+  ["bound loot"] = { 2, 1, "0, some missed" }, ["bound loot, none afterwards"] = { 3, 0, "0" },
+  ["bound loot only afterwards"] = { 0, 3, "nil" }, ["only coins"] = { 0, 0, "nil" },
+}) do
+  for _, isDefaults in ipairs({ false, true }) do
+    for _, isDoor in ipairs({ false, true }) do
+      local at = (", %s, %s, %s"):format(name, isDefaults and "Defaults" or "switch", isDoor and "door" or "Reset")
+      local before, after, second = unpack(case)
+      local isCoins = before + after == 0 -- 3 silver, as much as for all swords
+      local game = newMarket({ zone = STRATHOLME[1], instance = { STRATHOLME[2], STRATHOLME[3] } })
+      game.kinds[SWORD] = { 2, 1 }
+      if isCoins then game.lootCoins(3, 0) end
+      if before > 0 then game.lootItem(SWORD, before) end
+      expectEqual("before the click" .. at, game.shown(),
+        "-- | " .. (isCoins and "3s" or before > 0 and before .. "s" or "0c"))
+      if isDefaults then game.options.resetAll() else game.switchTSM(false) end
+      if after > 0 then game.lootItem(SWORD, after) end
+      game.wait(100)
+      expect("before the end" .. at, game, "1g 8s | 00:01:40 | " .. (isCoins and "3s | 0c" or "0c | 3s") .. " | 3s",
+        " | Sell Price | Pause", "light")
+      expectEqual("the second value before the end" .. at, game.shown(), "none")
+
+      if isDoor then
+        game.pass(15) -- and 5 for the loading screen
+        game.goTo(SCHOLOMANCE)
+      else
+        game.pass(20)
+        game.press("Reset")
+      end
+      expectEqual("off at the end, saved" .. at, game.history(), TUESDAY .. " Stratholme Anna 120 300")
+      expectEqual("off at the end" .. at, game.second(1), second)
+      expectSaved(at, game, second ~= "nil" and "90s" or nil, after > 0)
+    end
+  end
+end
+
+-- A session that v0.1.0-alpha has saved, in which the second value was on by itself and none of the loot had a price.
+-- That it was on is noted only at the first login or /reload, before the next item is counted without it.
+for name, case in pairs({ -- what is saved, whether a second value is, and gold per hour without and with one more item
+  ["bound loot"] = { { items = 300, lines = { TUESDAY .. " 300 - 3 " .. SWORD_PART } }, true, "6s", "8s" },
+  ["only loot that no vendor buys"] = { { lines = { TUESDAY .. " 0 - 3 " .. SWORD_PART } }, false, "0c", "2s" },
+  ["switched off for a part"] = { { items = 300, secondMissed = true,
+    lines = { TUESDAY .. " 300 - 3 " .. SWORD_PART } }, false, "6s", "8s" },
+}) do
+  local fields, hasSecond, perHour, perHourWithOneMore = unpack(case)
+  for _, arrival in ipairs({ "login", "reload" }) do
+    for _, isLooted in ipairs({ false, true }) do
+      local at = (", from v0.1.0-alpha, %s, %s%s"):format(name, arrival, isLooted and ", one more item" or "")
+      local saved = savedSession({ activeSeconds = 1800, runningSince = 7, startedAt = TUESDAY })
+      for field, value in pairs(fields) do saved.character.session[field] = copy(value) end
+      saved.market = sellAll
+      local game = newGame(saved, 1000, arrival, nil, newPrices())
+      game.kinds[SWORD] = { 2, 1 }
+      if arrival == "login" then game.press("Resume") end
+      if isLooted then game.lootItem(SWORD) end
+      local rate, copper = isLooted and perHourWithOneMore or perHour, (fields.items or 0) + (isLooted and 100 or 0)
+      local amount = copper > 0 and copper / 100 .. "s" or "0c"
+      expect("before the end" .. at, game, ("%s | 00:30:00 | 0c | %s | %s"):format(rate, amount, amount),
+        " | Sell Price | Pause", "light")
+      expectEqual("the second value before the end" .. at, game.shown(), "none")
+      game.press("Reset")
+      expectEqual("copper" .. at, game.entry(1).copper, copper)
+      expectEqual("the second value" .. at, game.second(1),
+        not hasSecond and "nil" or isLooted and "0, some missed" or "0")
+      expectSaved(at, game, hasSecond and rate or nil, isLooted)
+    end
+  end
 end
 
 -- "Where TSM does not appear": the button at the minimap, the entry there and the line in the chat after a login say

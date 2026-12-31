@@ -17,13 +17,15 @@
 --     second: the same by the second price, "-" without one. item: what stands between "|H" and "|h" in the link, or
 --     the whole link if it has no such part. It comes last, so it may hold anything.
 --   isCut: true once a line went because there were more than 1,000, missing until then
---   secondMore: how much more the counted items bring by their second prices than at a vendor, below 0 if less, missing
---     until one of them had such a price. Only getSecondSum makes a sum of it.
+--   secondMore: how much more the counted items bring by their second prices than at a vendor, below 0 if less, 0 if
+--     none of them had such a price, and missing until one was counted while these prices were on. Only getSecondSum
+--     makes a sum of it.
 --   secondMissed: true once an item was counted without asking for its second price, missing until then
 --
 -- An entry of the gold history is one of Sessions.lua with { copper, isIncomplete, secondMore, secondMissed, lines,
 -- isCut, isDropped }.
---   secondMore: as above, but 0 if no item had a second price while they were on, and missing if they never were
+--   secondMore: as above, but 0 in place of missing if the second prices were on at the end. So it is missing only if
+--     they were off then and for every item.
 --   secondMissed: as above, only beside secondMore
 --   lines, isCut: as above, but lines is missing if there is none. Whoever shows the lines takes only what readLine
 --     understands.
@@ -155,7 +157,7 @@ local function fillLines(session, link, count, price, second, changed)
 end
 
 -- For the saved session after a login or a reload, before anything is counted. Leaves out what is damaged in its lines
--- and in its second value. Changes no amount by the vendor price.
+-- and in its second value, and adds what v0.1.0-alpha did not note there. Changes no amount by the vendor price.
 function ns.reopenLines(session)
   -- The saved list is taken out first. Should reading it fail, the session goes on with an empty one.
   local saved = session.lines
@@ -167,6 +169,11 @@ function ns.reopenLines(session)
     if session.items > 0 then
       session.secondMissed = true
     end
+  end
+  -- Only v0.1.0-alpha leaves both out although an item was counted. It means that the second prices were on, and that
+  -- no item had one. Noted now, because the next item that is counted while they are off sets secondMissed.
+  if session.items > 0 and session.secondMore == nil and not session.secondMissed then
+    session.secondMore = 0
   end
 
   local places = {} -- not ipairs, because a damaged list may have holes
@@ -215,11 +222,13 @@ local function countSecond(session, item, getSecondPrice)
   end
   if isOff then
     session.secondMissed = true
+    return
   end
-  if not price then return end
 
-  local before = session.secondMore
-  session.secondMore = (before or 0) + (price - item.price) * item.count
+  local before = session.secondMore or 0
+  session.secondMore = before -- also without a price, because it tells that the second prices were on
+  if not price then return end
+  session.secondMore = before + (price - item.price) * item.count
   local sum = ns.getSecondSum(session)
   if sum and sum <= MAX_PRICED_SUM then return price end
   session.secondMore = before -- the price is beyond all bounds

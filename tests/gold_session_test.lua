@@ -237,7 +237,7 @@ end
 
 -- Three items that no vendor buys. price, isOff: what the second prices say, as countWaiting gets it
 for name, case in pairs({
-  ["with a second price"] = { 5 * GOLD, nil, 15 * GOLD }, ["with second prices, but none for it"] = {},
+  ["with a second price"] = { 5 * GOLD, nil, 15 * GOLD }, ["with second prices, but none for it"] = { nil, nil, 0 },
   ["without second prices"] = { nil, true },
 }) do
   local price, isOff, more = unpack(case, 1, 3)
@@ -958,7 +958,7 @@ for name, case in pairs({ -- the coins before, the vendor price, that of TSM, ho
   ns.countWaiting(session, function() return vendor, 1, 0 end, newTSM(function() return market end))
   expectSecond(name, session, vendorSum, secondSum, nil)
   local hasSecond = secondSum > vendorSum
-  expectEqual(name .. ", more", session.secondMore, hasSecond and secondSum - vendorSum or nil)
+  expectEqual(name .. ", more", session.secondMore, secondSum - vendorSum) -- 0 without a second price
   local line = ns.readLine(session.lines[2])
   expectEqual(name .. ", in the line", line.copper .. " " .. tostring(line.second),
     vendor * count .. " " .. (hasSecond and ("%.0f"):format(market * count) or "nil"))
@@ -1047,6 +1047,97 @@ do -- What TSM says saves no session that would not be saved without it.
   local entry = { copper = 100, seconds = HOUR }
   local lucky = { copper = 50, seconds = HOUR, secondMore = 900 * GOLD }
   expectBest("not the best", { lucky, entry }, entry, 100)
+end
+
+-- A session that ran with the second prices on has a second value for good, also if no item had such a price and they
+-- are off at the end. Each case: what is looted in turn, and both fields. "coins": 1 silver. "on" and "off": a sword
+-- for 4 silver without a second price, counted while these prices are on or off. "letter": one that no vendor buys,
+-- while they are on. "priced": a cloth for 63 copper, and by the second price for 80, while they are on
+for name, case in pairs({
+  ["no second price"] = { "on", 0 }, ["two without a second price"] = { "on on", 0 },
+  ["first on, then off"] = { "on off", 0, true }, ["first off, then on"] = { "off on", 0, true },
+  ["off in between"] = { "on off on", 0, true }, ["no vendor buys it"] = { "letter", 0 },
+  ["no vendor buys it, then off"] = { "letter off", 0, true }, ["coins first"] = { "coins on coins", 0 },
+  ["only coins"] = { "coins coins" }, ["only off"] = { "off off", nil, true },
+  ["coins and off"] = { "coins off", nil, true }, ["one with a second price"] = { "on priced off", 17, true },
+}) do
+  local steps, more, hasMissed = unpack(case, 1, 3)
+  for _, isReopened in ipairs({ false, true }) do -- whether there is a login before each step and before the end
+    local at = ("off at the end, %s%s"):format(name, isReopened and ", with logins" or "")
+    local session = startInWestfall(0)
+    local function reopen()
+      if isReopened then session = login(at, session) end
+    end
+    local copper = 0
+    for step in steps:gmatch("%a+") do
+      reopen()
+      local link = step == "priced" and CLOTH or step == "letter" and "letter" or SWORD
+      if step == "coins" then
+        ns.addCoins(session, 100, false, LOOTED_AT)
+        copper = copper + 100
+      else
+        local price = ({ [CLOTH] = 63, letter = 0, [SWORD] = 400 })[link]
+        ns.addItem(session, link, 1, LOOTED_AT)
+        ns.countWaiting(session, lookup({ [link] = price }),
+          step == "off" and getOff or function(looted) return looted == CLOTH and 80 or nil end)
+        copper = copper + price
+      end
+    end
+    reopen()
+    expectSecond(at, session, copper, copper + (more or 0), hasMissed)
+    expectEqual(at .. ", more", session.secondMore, more)
+
+    session.activeSeconds, session.runningSince = 30 * MINUTE, nil
+    local entry = ns.toEntry(session, START, FINISHED_AT, "Anna", false, false)
+    expectEqual(at .. ", saved", entry.copper, copper)
+    expectEqual(at .. ", more in the entry", entry.secondMore, more)
+    expectEqual(at .. ", missed in the entry", entry.secondMissed, more and hasMissed)
+    expectEqual(at .. ", the sum in the entry", ns.getSecondSum(entry), more and copper + more)
+  end
+end
+
+-- A session as v0.1.0-alpha leaves it. There secondMore was missing until an item had a second price. So with a counted
+-- item and without secondMissed these prices were on. Each case: the fields that differ from those of newListed, and
+-- both afterwards. Another login changes nothing more, and neither does one after the next item, which is counted while
+-- the prices are off.
+for name, case in pairs({
+  ["on for every item"] = { {}, 0 },
+  ["off for some items"] = { { secondMissed = true }, nil, true },
+  ["a damaged second value"] = { { secondMore = "text" }, nil, true },
+  ["a second value below all"] = { { secondMore = -264 }, nil, true },
+  ["only loot that no vendor buys"] = { { items = 0 } },
+  ["only loot that no vendor buys, off"] = { { items = 0, secondMissed = true }, nil, true },
+  ["only loot that no vendor buys, a damaged second value"] = { { items = 0, secondMore = "text" } },
+  ["only an item that waits"] = { { items = 0, coins = 0, lines = { LINES[3] } } },
+  ["a damaged mark"] = { { secondMissed = 5 }, 0 }, ["a mark that says no"] = { { secondMissed = false }, 0 },
+  ["a second value"] = { { secondMore = 17 }, 17 },
+  ["a second value, off for some items"] = { { secondMore = -17, secondMissed = true }, -17, true },
+}) do
+  local fields, more, hasMissed = unpack(case, 1, 3)
+  local at = "from v0.1.0-alpha, " .. name
+  local first = newListed()
+  first.secondMore = nil
+  for field, value in pairs(fields) do first[field] = value end
+  local vendor, lines = first.coins + first.items, copy(first.lines)
+  local before = ns.getSecondSum(first) or vendor -- a damaged one goes on from the vendor price
+
+  local session = first
+  for index = 1, 3 do
+    session = login(at, session)
+    expectSecond(("%s, login %d"):format(at, index), session, vendor, before, hasMissed)
+    expectEqual(("%s, login %d, more"):format(at, index), session.secondMore, more)
+    expectLines(("%s, login %d"):format(at, index), session, unpack(lines))
+  end
+  ns.countWaiting(session, lookup({ [SWORD] = 400 }), getOff)
+  for index = 1, 3 do
+    expectSecond(("%s, one more item, %d"):format(at, index), session, vendor + 800, before + 800, true)
+    expectEqual(("%s, one more item, %d, more"):format(at, index), session.secondMore, more)
+    session = login(at .. ", one more item", session)
+  end
+  local entry = ns.toEntry(session, START, FINISHED_AT, "Anna", false, false)
+  expectEqual(at .. ", saved", entry.copper, vendor + 800)
+  expectEqual(at .. ", more in the entry", entry.secondMore, more)
+  expectEqual(at .. ", missed in the entry", entry.secondMissed, more and true)
 end
 
 -- "Damaged second value"
@@ -1144,6 +1235,7 @@ local MARKETS = {
     getExpected = function(number) if not ODD[number] then return getMarket(number) end end,
   },
   ["one that comes and goes"] = { answer = getMarket, isOff = function(reopened) return reopened % 2 == 0 end },
+  ["one without a price, that goes"] = { answer = function() end, isOff = function(reopened) return reopened > 1 end },
 }
 
 -- damage(saved, count): changes the lines of the saved session at its login or reload with this number, may be left
@@ -1153,7 +1245,7 @@ local function play(name, damage, market)
   local now, seconds, reopened = START, 0, 0
   local coins, items, secondItems = 0, 0, 0 -- added up here from what is sent
   local owed, prices, sent = {}, {}, {}
-  local hasSecond, hasMissed = false, false -- whether an item was counted with a second price, and one while it was off
+  local hasSecond, hasMissed = false, false -- whether an item was counted while the second value was on, and while off
   local session = ns.startSession(now, STARTED_AT, "Westfall")
 
   local isOn, getSecondPrice, tsm
@@ -1186,7 +1278,7 @@ local function play(name, damage, market)
           sent[item.place] = ("%d %d %s %d %s"):format(item.time, copper, second and second * item.count or "-",
             item.count, item.part)
         end
-        owed[link], hasSecond, hasMissed = nil, hasSecond or second ~= nil, hasMissed or not isOn
+        owed[link], hasSecond, hasMissed = nil, hasSecond or isOn, hasMissed or not isOn
       end
     end
   end
@@ -1230,6 +1322,7 @@ local function play(name, damage, market)
     expectEqual(at .. ", coins", session.coins, coins)
     expectEqual(at .. ", items", session.items, items)
     expectEqual(at .. ", by the second price", ns.getSecondSum(session), coins + secondItems)
+    expectEqual(at .. ", more by the second price", session.secondMore, hasSecond and secondItems - items or nil)
     expectEqual(at .. ", seconds", ns.getSeconds(session, now), seconds)
     assert(#session.lines <= 1000, at .. ": more than 1,000 lines")
   end

@@ -826,9 +826,9 @@ local function openTSMPage(state, saved, arrival)
   return game
 end
 local function grayWith(choice, state) return ("gray, %s (%s)"):format(choice, TSM_GONE[state][2]) end
--- What the field of the switch holds. choice: "on", which saves nothing, or "off"
+-- What the field of the switch holds. choice: "on", or "off", which saves nothing, like a switch that was never touched
 local function savedAs(choice)
-  if choice == "off" then return false end
+  if choice == "on" then return true end
 end
 
 -- "Not installed", "Switched off in the addon list", "Out of date", "No prices" and "Keeps failing", each with the tick
@@ -876,6 +876,20 @@ for state, case in pairs(TSM_GONE) do
   end
 end
 
+-- A player who has never touched it: no tick, usable with the credit beside it, and a click switches it on.
+for _, act in ipairs({ "click", "clickLabel" }) do
+  local game = openTSMPage("works")
+  game.takeSounds()
+  expectEqual("the switch that was never touched", game.readTSM(), "off")
+  expectEqual("the note beside the switch that was never touched", game.note(TSM), CREDIT)
+  for _, choice in ipairs({ "on", "off" }) do
+    game[act](TSM)
+    expectEqual(("the first times, %s, %s"):format(act, choice), game.readTSM(), choice)
+    expectEqual(("the sound of the first times, %s"):format(act), game.takeSounds(), choice)
+    expectEqual(("what is saved the first times, %s"):format(act), game.character().trackerTSM, savedAs(choice))
+  end
+end
+
 for _, state in ipairs({ "works", "not installed" }) do -- The other switch never turns gray.
   local game = openTSMPage(state)
   local label = "Minimap button"
@@ -887,14 +901,27 @@ end
 -- A paused session of half an hour with 1 gold 60 silver, which TSM values at 90 silver more: 3 gold 20 silver an hour,
 -- and 5 gold.
 local VENDOR_ONLY, WITH_TSM = "3g 20s", "3g 20s / 5g"
--- choice: "on" or "off". arrival, state: as for newGame, "works" if left out
-local function openWithTracker(choice, arrival, state)
-  local game = openTSMPage(state or "works", { character = {
+-- choice: "on" or "off". arrival, state: as for newGame, "works" if left out. account: what is saved for the account
+local function openWithTracker(choice, arrival, state, account)
+  local game = openTSMPage(state or "works", { account = account, character = {
     session = newSession({ items = 1000, lines = { "1797854400 16000" }, secondMore = 9000 }),
     window = { isOpen = true }, trackerTSM = savedAs(choice),
   } }, arrival)
   game.takeSounds()
   return game
+end
+
+-- While TSM is gone the second value is too. Once it is back, so is the second value, without a click, but only for a
+-- player who had switched it on.
+for state in pairs(TSM_GONE) do
+  for _, choice in ipairs({ "on", "off" }) do
+    local at = (", TSM %s, switch %s"):format(state, choice)
+    local game = openWithTracker(choice, "login", state)
+    expectEqual("the tracker while TSM is gone" .. at, game.readTracker(), VENDOR_ONLY)
+    local back = openTSMPage("works", game.leave())
+    expectEqual("the tracker once TSM is back" .. at, back.readTracker(), choice == "on" and WITH_TSM or VENDOR_ONLY)
+    expectEqual("the switch once TSM is back" .. at, back.readTSM(), choice)
+  end
 end
 
 -- "Switching beside an open tracker", with the list of loot open: both follow at once, by box and by label, also beside
@@ -938,20 +965,23 @@ end
 
 -- Kept after a login and a reload, but only for this character: "Another character"
 for _, arrival in ipairs({ "login", "reload" }) do
-  local game = openWithTracker("on")
-  game.click(TSM)
-  local saved = game.leave()
-  local back = openTSMPage("works", saved, arrival)
-  expectEqual("the switch after a " .. arrival, back.readTSM(), "off")
-  expectEqual("the tracker after a " .. arrival, back.readTracker(), VENDOR_ONLY)
-  local other = openTSMPage("works", { account = saved.account }, arrival)
-  expectEqual("the switch of another character", other.readTSM(), "on")
+  for _, choice in ipairs({ "on", "off" }) do
+    local at = (" after a %s, switched %s"):format(arrival, choice)
+    local game = openWithTracker(choice == "on" and "off" or "on")
+    game.click(TSM)
+    local saved = game.leave()
+    local back = openTSMPage("works", saved, arrival)
+    expectEqual("the switch" .. at, back.readTSM(), choice)
+    expectEqual("the tracker" .. at, back.readTracker(), choice == "on" and WITH_TSM or VENDOR_ONLY)
+    local other = openTSMPage("works", { account = saved.account }, arrival)
+    expectEqual("the switch of another character" .. at, other.readTSM(), "off")
+  end
 end
 
--- What is saved. Anything but false counts as on, and looking changes nothing.
-for _, value in ipairs({ true, 0, "no", {}, false }) do
+-- What is saved. Only true counts as on, and looking changes nothing.
+for _, value in ipairs({ true, 1, "on", {}, false }) do
   local game = openTSMPage("works", { character = { trackerTSM = value } })
-  expectEqual("the switch of the tracker with " .. tostring(value), game.readTSM(), value == false and "off" or "on")
+  expectEqual("the switch of the tracker with " .. tostring(value), game.readTSM(), value == true and "on" or "off")
   game.options.close()
   expectSameTable("saved in the tracker after looking at " .. tostring(value), value,
     game.leave().character.trackerTSM)
@@ -961,7 +991,7 @@ end
 -- times, also while the mouse is on the switch: "TSM fails for everything"
 do
   local game = openTSMPage("without prices", { character = {
-    session = newSession({ runningSince = 7 }), window = { isOpen = true },
+    session = newSession({ runningSince = 7 }), window = { isOpen = true }, trackerTSM = true,
   } }, "reload")
   game.pointAt(game.box(TSM))
   expectEqual("the switch before the prices", game.readTSM(), grayWith("on", "without prices"))
@@ -978,7 +1008,7 @@ do
   expectEqual("after five errors", game.readTSM(), grayWith("on", "failing"))
   expectEqual("the tooltip after five errors", game.options.readTooltip(),
     ("%s (white)\n%s (gold)"):format(TSM, EXPLANATIONS[TSM]))
-  expectEqual("the choice after five errors", game.character().trackerTSM, nil)
+  expectEqual("the choice after five errors", game.character().trackerTSM, true)
   game.pointAt(nil)
   expectEqual("the tooltip afterwards", game.options.readTooltip(), "")
 end
@@ -990,7 +1020,7 @@ for _, isPageOpen in ipairs({ true, false }) do
     local name = ("five errors through the tracker, page %s, tracker %s"):format(isPageOpen and "open" or "closed",
       isTrackerOpen and "open" or "closed")
     local game = openTSMPage("works", { character = {
-      session = newSession({ runningSince = 7 }), window = { isOpen = isTrackerOpen },
+      session = newSession({ runningSince = 7 }), window = { isOpen = isTrackerOpen }, trackerTSM = true,
     } }, "reload")
     if not isPageOpen then game.options.close() end
     for index = 1, 5 do
@@ -1013,7 +1043,7 @@ for _, isPageOpen in ipairs({ true, false }) do
     expectEqual(name .. ", the vendor amounts", game.character().session.items, 250)
     expectEqual(name .. ", the lines", #game.character().session.lines, 5)
     expectEqual(name .. ", the second value stays", game.GoblinHubGoldTracker.secondLine:IsVisible(), isTrackerOpen)
-    expectEqual(name .. ", what is saved", tostring(game.character().trackerTSM), "nil")
+    expectEqual(name .. ", what is saved", game.character().trackerTSM, true)
   end
 end
 
@@ -1050,11 +1080,13 @@ for state, counts in pairs({
   end
 end
 
-do -- The second value is there without a click. Items that were counted without it count at their vendor price.
+do -- The second value is there only after a click. Items that were counted without it count at their vendor price.
   local game = openTSMPage("works", { character = {
     session = newSession({ items = 1000 }), window = { isOpen = true },
   } })
-  expectEqual("the tracker without a choice", game.readTracker(), VENDOR_ONLY .. " / " .. VENDOR_ONLY)
+  expectEqual("the tracker without a choice", game.readTracker(), VENDOR_ONLY)
+  game.click(TSM)
+  expectEqual("the tracker after the first click", game.readTracker(), VENDOR_ONLY .. " / " .. VENDOR_ONLY)
 end
 
 do -- in a fight
@@ -1244,7 +1276,9 @@ local IN_SMALL = {
 
 -- Opens the tracker with a session and the list of loot, neither over the other. top: the upper edge of the tracker
 local function openHanging(top)
-  local game = openTSMPage("works", { character = { session = newSession(), window = { isOpen = true } } })
+  local game = openTSMPage("works", { character = {
+    session = newSession(), window = { isOpen = true }, trackerTSM = true,
+  } })
   game.options.close()
   game.clickList()
   game.drag(game.GoblinHubGoldTracker, 16, top)
@@ -1414,7 +1448,7 @@ local function openChanged(isOpen)
         isIncomplete = false, lines = { "1797854400 500000" },
       } },
     },
-    character = { session = newSession(), window = { isOpen = true, isSmall = true }, trackerTSM = false },
+    character = { session = newSession(), window = { isOpen = true, isSmall = true }, trackerTSM = true },
   }, "login", nil, "works")
   game.drag(game.GoblinHubGoldTracker, 700, 600)
   if not isOpen then game.type("") end
@@ -1539,14 +1573,15 @@ for name, act in pairs({
     game.options.show()
     expectEqual("the page after " .. at, game.read(), "Same as the game >, can be reset")
     expectEqual("the switch after " .. at, game.readMinimap(), "on")
-    expectEqual("the auction prices after " .. at, game.readTSM(), "on")
+    expectEqual("the auction prices after " .. at, game.readTSM(), "off")
     if not isOpen then game.type("") end -- which measures it anew
     expectEqual("the texts after " .. at, game.textHeights(), "12 12")
   end
 end
 
--- "Auction prices" for the gold tracker: Defaults and "All Settings" switch them on, beside an open tracker at once,
--- and also while TradeSkillMaster is missing.
+-- "Auction prices" for the gold tracker: Defaults and "All Settings" switch them off, in all open windows at once, and
+-- also while TradeSkillMaster is missing. The amounts by the vendor price stay, and so does the choice of another
+-- character.
 for name, act in pairs({
   Defaults = function(game)
     game.pressPage("Defaults")
@@ -1555,34 +1590,47 @@ for name, act in pairs({
   ["All Settings"] = function(game) game.options.resetAll() end,
 }) do
   local at = "after " .. name
-  local game = openWithTracker("off")
-  expectEqual("the tracker before " .. name, game.readTracker(), VENDOR_ONLY)
+  local game = openWithTracker("on", "login", "works", { history = { {
+    startedAt = 1797854400, zone = "Westfall", character = "Berta", seconds = 3600, copper = 500000,
+    isIncomplete = false, secondMore = 9000, lines = { "1797854400 500000" },
+  } } })
+  game.clickList()
+  game.press("History")
+  local function readSaved() return readAt(game, game.GoblinHubGoldHistory.list.getRows()[1]) end
+  expectEqual("the tracker before " .. name, game.readTracker(), WITH_TSM)
+  expectEqual("the list before " .. name, game.readLoot(), "1g 60s / 2g 50s, 1g 60s / 1g 60s")
+  assert(readSaved():find("Auction Value per Hour: 50g 90s", 1, true), "no second value in the history before " .. name)
+  game.pointer.leave()
+  game.takeSounds()
   act(game)
   expectEqual("the choice " .. at, game.character().trackerTSM, nil)
-  expectEqual("the switch " .. at, game.readTSM(), "on")
-  expectEqual("the tracker " .. at, game.readTracker(), WITH_TSM)
+  expectEqual("the switch " .. at, game.readTSM(), "off")
+  expectEqual("the tracker " .. at, game.readTracker(), VENDOR_ONLY)
+  expectEqual("the list " .. at, game.readLoot(), "1g 60s, 1g 60s")
+  expectSilence("a saved session " .. at, readSaved())
+  game.pointer.leave()
+  expectSilence("one of the windows " .. at, readEverything(game))
   expectEqual("the height of the tracker " .. at, game.GoblinHubGoldTracker:GetHeight(),
-    openWithTracker("on").GoblinHubGoldTracker:GetHeight())
+    openWithTracker("off").GoblinHubGoldTracker:GetHeight())
   expectEqual("sounds " .. at, game.takeSounds(), "")
 
   for state in pairs(TSM_GONE) do
-    local without = openWithTracker("off", "login", state)
+    local without = openWithTracker("on", "login", state)
     act(without)
     without.setColorblind(false) -- the fifth error comes with the second drawing at the latest
-    expectEqual(("the switch %s, TSM: %s"):format(at, state), without.readTSM(), grayWith("on", state))
-    expectEqual(("the switch once TSM is back, %s, TSM: %s"):format(at, state),
-      openTSMPage("works", without.leave()).readTSM(), "on")
+    expectEqual(("the switch %s, TSM: %s"):format(at, state), without.readTSM(), grayWith("off", state))
+    local back = openTSMPage("works", without.leave())
+    expectEqual(("the switch once TSM is back, %s, TSM: %s"):format(at, state), back.readTSM(), "off")
+    expectEqual(("the tracker once TSM is back, %s, TSM: %s"):format(at, state), back.readTracker(), VENDOR_ONLY)
   end
-end
 
-do -- Defaults of one character leave the choice of another one alone.
-  local game = openWithTracker("off")
-  local saved = game.leave()
-  local other = openTSMPage("works", { account = saved.account, character = { trackerTSM = false } })
-  other.pressPage("Defaults")
-  other.boxes.GOBLINHUBGOLD_DEFAULTS.press("Reset")
-  expectEqual("the switch after Defaults of another character",
-    openTSMPage("works", { account = other.leave().account, character = saved.character }).readTSM(), "off")
+  local saved = openWithTracker("on").leave()
+  local other = openTSMPage("works", { account = saved.account, character = { trackerTSM = true } })
+  act(other)
+  expectEqual("the switch of the other character " .. at, other.readTSM(), "off")
+  local back = openTSMPage("works", { account = other.leave().account, character = saved.character })
+  expectEqual("the switch of the first character " .. at, back.readTSM(), "on")
+  expectEqual("the tracker of the first character " .. at, back.readTracker(), WITH_TSM)
 end
 
 do -- "Open windows" with another text size: all three are larger at once and stay where they are
@@ -1729,7 +1777,7 @@ for _, arrival in ipairs({ "login", "reload" }) do
   expectEqual("choices before the login", game.read(), "< Small >, gray")
   game = openPage(game.leave(), arrival)
   expectEqual("choices after the login", game.read(), "< Small >, gray")
-  expectEqual("TSM in the tracker after the login", game.readTSM(), grayWith("off", "not installed"))
+  expectEqual("TSM in the tracker after the login", game.readTSM(), grayWith("on", "not installed"))
 end
 
 -- "A clean start": what a login without any saved data leaves behind

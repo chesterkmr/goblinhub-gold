@@ -83,8 +83,9 @@ local BEST = "200g | Eastern Plaguelands | 12/22/26 00:30:00 Thornwick"
 -- entries: the saved history. session: fields of the session that differ. texts: texts of the client that differ.
 -- startScale: the game's Text Size, 1 if left out. ourSize: that of our windows, as it is saved.
 -- trackerWindow: what is saved about the window of the tracker, nothing if left out.
--- tsm: "on" if TradeSkillMaster has prices, "off" if the player has also switched it off for the gold tracker of this
--- character. It is not installed if left out. game.tsm is what standIns.newTSMGlobals describes.
+-- tsm: "on" if TradeSkillMaster has prices and the player has switched the second value on for this character, "off" if
+-- it has prices and the player has never touched the switch. If left out, it is not installed and the switch is on.
+-- game.tsm is what standIns.newTSMGlobals describes.
 local function newGame(entries, session, texts, startScale, ourSize, trackerWindow, tsm)
   local game = { sounds = {}, scale = startScale or 1, isColorblind = false }
   local callbacks = {}
@@ -218,7 +219,7 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
     activeSeconds = 1800, coins = 15000, items = 0, waiting = {}, isIncomplete = false,
     startedAt = newEntry(24).startedAt, zone = "Duskwood",
   } }
-  if tsm == "off" then globals.GoblinHubGoldCharacterDB.trackerTSM = false end
+  if tsm ~= "off" then globals.GoblinHubGoldCharacterDB.trackerTSM = true end
   for key, value in pairs(session or {}) do globals.GoblinHubGoldCharacterDB.session[key] = value end
   for _, event in ipairs({ "ADDON_LOADED", "PLAYER_ENTERING_WORLD" }) do
     for index = 1, #created do
@@ -285,6 +286,8 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
   end
   function game.toggleTracker() slashCommands.GOBLINHUBGOLD("") end
   function game.resetPlaces() ns.resetPlaces() end -- what the options page does for Reset Position
+  function game.switchTSM(isOn) ns.switchTrackerTSM(isOn) end -- and with "Auction prices"
+  function game.isTSMOn() return ns.isTrackerTSMOn() end
   -- When the interface comes back, the game closes the same windows as Escape: Blizzard_Game/Shared/Game.lua:91
   function game.showInterface(shown)
     uiParent:SetShown(shown)
@@ -1645,7 +1648,8 @@ for _, case in ipairs({
     case[2] .. (case[2] ~= "" and "\n\n" or "") .. CLICK)
 end
 
--- "The second value in the history", with TradeSkillMaster on, switched off for this character, and not installed.
+-- "The second value in the history": with TradeSkillMaster and the switch on, with the switch off, and with the switch
+-- on while TradeSkillMaster is not installed.
 -- Each case: what the tooltip says between the places and the last line, with TSM and without it, and the entry of 30
 -- minutes with 1 gold. "incomplete" with both places has everything at once. Between two parts there is one gap.
 for name, case in pairs({
@@ -1673,10 +1677,30 @@ for name, case in pairs({
       local game = open({ entry }, nil, TIMES, nil, nil, nil, tsm ~= "not installed" and tsm or nil)
       game.point(1)
       local at = (", %s, TSM %s, %d places"):format(name, tsm, #zones)
+      expectEqual("the switch" .. at, game.isTSMOn(), tsm ~= "off")
       expectEqual("the tooltip" .. at, game.tooltip(), place .. text .. CLICK)
       expectEqual("the row" .. at, game.rows():match("| (%w+) |"), "2g")
       expectEqual("the number on top" .. at, game.best():match("^%w+"), "2g")
     end
+  end
+end
+
+do -- A character who has never touched the switch, and a session that was saved with a second value: nothing says so
+  -- until the player switches it on, and once it is off again.
+  local entry = newEntry(21, "Westfall", 1800, "Anna", 10000)
+  entry.secondMore, entry.secondMissed = 40000, true
+  local game = open({ entry }, nil, TIMES, nil, nil, nil, "off")
+  local row, best = game.rows(), game.best()
+  for _, step in ipairs({ "never touched", "switched on", "switched off" }) do
+    local at, isOn = ", " .. step, step == "switched on"
+    if step ~= "never touched" then game.switchTSM(isOn) end
+    expectEqual("the switch in the history" .. at, game.isTSMOn(), isOn)
+    game.point(1)
+    expectEqual("the tooltip of a session with a second value" .. at, game.tooltip(),
+      (isOn and "Auction Value per Hour: 10g (gold)\n\n" .. SECOND_MISSED .. "\n\n" .. CREDIT or "") .. CLICK)
+    game.pointAway()
+    expectEqual("the row of a session with a second value" .. at, game.rows(), row)
+    expectEqual("the number on top with a second value" .. at, game.best(), best)
   end
 end
 

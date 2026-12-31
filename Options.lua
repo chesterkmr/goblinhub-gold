@@ -31,7 +31,7 @@ local page = ns.createPage(ns.addon.title, "GOBLINHUBGOLD_DEFAULTS",
     GoblinHubGoldDB.textSize = nil
     ns.applyTextSize()
     ns.switchMinimapButton(true) -- its place stays
-    ns.switchTrackerTSM(true)
+    ns.switchTrackerTSM(false)
   end)
 
 ns.addTextSize(page, "the gold tracker, its history and the loot list", addSample)

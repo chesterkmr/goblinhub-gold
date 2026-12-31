@@ -74,7 +74,8 @@ end
 -- options, all of which may be missing:
 --   saved: { account, character }, the two saved tables. arrival: "login", also if left out, or "reload"
 --   hasTSM: whether TradeSkillMaster runs and has the prices from above, or "without prices" if it gets them only with
---     game.givePrices. isOff: whether the switch for it is off
+--     game.givePrices. isOff: true if the player has never switched the second value on. If left out, a character that
+--     the test has not given has it on
 --   has12Hours: whether the clock of the game has AM and PM. scale: the game's Text Size, 1 if left out
 --   hasCoins: for a test that wants coins and not only letters. texts: texts of the client that differ
 --   unloaded: { item numbers } that the client does not know yet
@@ -274,8 +275,8 @@ local function newGame(options)
   writable.GoblinHubGoldDB, writable.GoblinHubGoldCharacterDB = true, true
   local saved = options.saved or {}
   globals.GoblinHubGoldDB = copy(saved.account)
-  globals.GoblinHubGoldCharacterDB = copy(saved.character) or { window = { isOpen = true } }
-  if options.isOff then globals.GoblinHubGoldCharacterDB.trackerTSM = false end
+  globals.GoblinHubGoldCharacterDB = copy(saved.character)
+    or { window = { isOpen = true }, trackerTSM = not options.isOff or nil }
   local arrival = options.arrival or "login"
   game.fire("ADDON_LOADED", "GoblinHubGold")
   game.fire("PLAYER_ENTERING_WORLD", arrival == "login", arrival == "reload")
@@ -411,6 +412,7 @@ local function newGame(options)
   end
   function game.type(text) slashCommands.GOBLINHUBGOLD(text) end
   function game.switchTSM(isOn) ns.switchTrackerTSM(isOn) end -- what the options page does
+  function game.isTSMOn() return ns.isTrackerTSMOn() end
   function game.resetPlaces() ns.resetPlaces() end
   function game.hasMovedWindow() return ns.hasMovedWindow() end
   function game.isLootOpen(place) return ns.isLootOpen(game.entry(place)) end
@@ -1649,6 +1651,7 @@ for name, options in pairs({
   ["without prices"] = { hasTSM = "without prices" },
 }) do
   local game = open(options)
+  expectEqual("the switch without TSM, " .. name, game.isTSMOn(), not options.isOff)
   playSome(game)
   expectEqual("without TSM, " .. name, game.heads() .. " " .. game.size(), "Sell Price " .. WIDTH .. " " .. HEIGHT)
   game.point(1)
@@ -1658,6 +1661,40 @@ for name, options in pairs({
   game.moveTo("vendor head")
   expectEqual("pointing at the only head, " .. name, game.strips() .. game.tooltip(), "")
   expectEqual("the tracker without TSM, " .. name, game.place(game.GoblinHubGoldTracker), "16 to 268, 257 to 511")
+end
+
+-- A character who has never touched the switch: with TSM the list is as without it, for a session that was saved with a
+-- second value and for the running one. Then the player switches it on.
+do
+  local entry = newEntry({ secondMore = 500, secondMissed = true, lines = { HOUR_AGO .. " 1000" } })
+  local seen, game = {}, nil
+  for index, hasTSM in ipairs({ false, true }) do
+    local lines = {}
+    game = openHistoryWith({ entry }, { hasTSM = hasTSM, isOff = true })
+    local function look()
+      table.insert(lines, table.concat({
+        game.top(), game.heads(), game.rows(), game.note(), game.size(), game.readTracker(),
+      }, "\n"))
+      game.point(1)
+      table.insert(lines, game.tooltip())
+      game.pointAway()
+    end
+    game.openSaved(1)
+    look()
+    game.press("Start")
+    game.clickList()
+    playSome(game)
+    look()
+    expectEqual("the switch that was never touched", game.isTSMOn(), false)
+    seen[index] = table.concat(lines, "\n")
+    assert(not seen[index]:lower():find("auction", 1, true), "never switched on, a word about auction prices")
+  end
+  expectEqual("never switched on, with TSM as without it", seen[2], seen[1])
+  game.switchTSM(true)
+  expectEqual("switched on for the first time", game.top() .. ", " .. game.heads() .. ", " .. game.row(1),
+    "88g 91s 88c | Auction 88g 91s 88c | Running | Started 12/21/26, 12:00:00, Vendor | Auction, "
+      .. "12:00:05 Silk Cloth x2 | 3s | 3s")
+  expectEqual("the note after it", game.note(), SECOND_MISSED)
 end
 
 -- "Pointing at Auction" in the list: the line on top from 6 left of the content to the end of the scroll bar, and the
@@ -1893,13 +1930,14 @@ end
 
 -- What a damaged file has lost of a session
 
-local function pausedSession(fields) -- with 4 gold, but without its lines
+-- With 4 gold, but without its lines, and with the second value switched on
+local function pausedSession(fields)
   local session = {
     activeSeconds = 1800, coins = 40000, items = 0, waiting = {}, isIncomplete = false, startedAt = HOUR_AGO,
     zone = "Westfall", zones = { { name = "Westfall", seconds = 1800 } },
   }
   for key, value in pairs(fields or {}) do session[key] = value end
-  return { character = { session = session, window = { isOpen = true } } }
+  return { character = { session = session, window = { isOpen = true }, trackerTSM = true } }
 end
 do
   local game = newGame({ saved = pausedSession() })

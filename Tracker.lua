@@ -417,9 +417,9 @@ end
 
 local hasWorked = false -- whether TSM had prices once since the login or the last click on the switch
 
--- GoblinHubGoldCharacterDB.trackerTSM: false while the player has switched the second value off, anything else for on
+-- GoblinHubGoldCharacterDB.trackerTSM: true while the player has switched the second value on, anything else for off
 function ns.isTrackerTSMOn()
-  return GoblinHubGoldCharacterDB.trackerTSM ~= false
+  return GoblinHubGoldCharacterDB.trackerTSM == true
 end
 
 -- Whether a looted item gets a second price at this moment
@@ -434,13 +434,13 @@ function ns.hasSecondValue()
   return hasWorked or canAskTSM()
 end
 
--- The only place that writes the choice. Whether TSM is there does not matter for it. An open tracker and an open list
--- of loot follow at once, a closed one when it opens.
+-- The only place that writes the choice. Off is the default, so nothing is saved for it. Whether TSM is there does not
+-- matter. An open tracker and an open list of loot follow at once, a closed one when it opens.
 function ns.switchTrackerTSM(isOn)
   if isOn then
-    GoblinHubGoldCharacterDB.trackerTSM = nil
+    GoblinHubGoldCharacterDB.trackerTSM = true
   else
-    GoblinHubGoldCharacterDB.trackerTSM = false
+    GoblinHubGoldCharacterDB.trackerTSM = nil
   end
   hasWorked = false
   if tracker:IsVisible() then

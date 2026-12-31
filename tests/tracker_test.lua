@@ -2501,11 +2501,14 @@ local function sellAll(tsm)
   for _, link in ipairs({ CLOTH, SWORD, HERB }) do tsm.prices["i:" .. link] = 10000 end
 end
 local function newPrices() return { [CLOTH] = 100, [SWORD] = 100, [HERB] = 100 } end
+-- What is saved for a character who has switched the second value on. At first it is off.
+local function switchedOn() return { trackerTSM = true } end
 
--- A session that has just begun. saved: as for newGame, but with TSM if it says nothing about that
+-- A session that has just begun. saved: as for newGame, but with TSM if it says nothing about that, and with the second
+-- value switched on if it has no character
 local function newMarket(saved, prices)
   saved = saved or {}
-  saved.market = saved.market or sellAll
+  saved.market, saved.character = saved.market or sellAll, saved.character or switchedOn()
   local game = newGame(saved, 1000, "login", nil, prices or newPrices())
   game.type("")
   game.press("Start")
@@ -2554,13 +2557,13 @@ end
 
 do -- "Switched on in the middle"
   local game = newMarket()
-  expectEqual("the choice after switching off", game.switchTSM(false), false)
+  expectEqual("the choice after switching off", game.switchTSM(false), nil)
   expectEqual("off, whether there is a second value", game.hasSecondValue(), false)
   game.tsm.takeCounts()
   game.lootItem(CLOTH, 100)
   expectEqual("off, what is asked", game.tsm.takeCounts(), "")
   expectEqual("off", game.second(), "nil, some missed")
-  expectEqual("the choice after switching on", game.switchTSM(true), nil)
+  expectEqual("the choice after switching on", game.switchTSM(true), true)
   expectEqual("on again, whether there is a second value", game.hasSecondValue(), true)
   game.lootItem(SWORD)
   expectEqual("switched on in the middle", game.second(), "9900, some missed")
@@ -2731,10 +2734,10 @@ do -- The first question to TSM, which only asks whether it has prices, comes af
   expectEqual("the second value after the first question", game.second(), "29700")
 end
 
--- What counts as on
+-- What counts as on: only what the switch saves
 for name, case in pairs({
-  ["missing"] = { nil, true }, ["false"] = { false, false }, ["true"] = { true, true }, ["a text"] = { "off", true },
-  ["a number"] = { 0, true }, ["a table"] = { {}, true },
+  ["missing"] = { nil, false }, ["false"] = { false, false }, ["true"] = { true, true }, ["a text"] = { "on", false },
+  ["a number"] = { 1, false }, ["a table"] = { {}, false },
 }) do
   local at = " while the choice is " .. name
   local game = newMarket({ character = { trackerTSM = case[1] } })
@@ -2743,6 +2746,13 @@ for name, case in pairs({
   expectEqual("whether there is one" .. at, game.hasSecondValue(), case[2])
   expectEqual("whether it is shown" .. at, game.shown(), case[2] and "-- | 1g" or "none")
   expectEqual("on in the tracker" .. at, game.isTSMOn(), case[2])
+  -- On is saved as true and off as nothing, whatever was there before.
+  expectEqual("switched on" .. at, game.switchTSM(true), true)
+  expectEqual("switched off" .. at, game.switchTSM(false), nil)
+end
+for _, value in ipairs({ false, "on", 1, {} }) do -- and off at once
+  local game = newMarket({ character = { trackerTSM = value } })
+  expectEqual("switched off while the choice is " .. tostring(value), game.switchTSM(false), nil)
 end
 
 do -- Two characters with different switches. The history belongs to both.
@@ -2761,20 +2771,24 @@ do -- Two characters with different switches. The history belongs to both.
     game.press("Reset")
   end
   local anna = play({}, "Anna")
-  anna.switchTSM(false)
+  anna.switchTSM(true)
   farm(anna)
   local annaSaved = anna.leave()
   local berta = play({ account = annaSaved.account }, "Berta")
-  expectEqual("the other character has its own switch", berta.isTSMOn(), true)
+  expectEqual("the other character has its own switch", berta.isTSMOn(), false)
+  expectEqual("the other character has no second value", berta.hasSecondValue(), false)
   farm(berta)
   expectEqual("both, history", berta.history(),
     TUESDAY .. " Duskwood Berta 60 200, " .. TUESDAY .. " Duskwood Anna 60 200")
-  expectEqual("saved with the switch on", berta.second(1), "9900")
-  expectEqual("saved with the switch off", berta.second(2), "nil")
+  expectEqual("saved with the switch off", berta.second(1), "nil")
+  expectEqual("saved with the switch on", berta.second(2), "9900")
+  berta.switchTSM(true)
+  expectEqual("the other character has it once she switches it on", berta.hasSecondValue(), true)
+  berta.switchTSM(false)
   anna = play({ account = berta.leave().account, character = annaSaved.character }, "Anna")
-  expectEqual("the first character still has it off", anna.isTSMOn(), false)
-  expectEqual("the first character has no second value", anna.hasSecondValue(), false)
-  expectEqual("what was saved with it is still there", anna.second(1), "9900")
+  expectEqual("the first character still has it on", anna.isTSMOn(), true)
+  expectEqual("the first character has a second value", anna.hasSecondValue(), true)
+  expectEqual("what was saved with it is still there", anna.second(2), "9900")
 end
 
 -- A session with only coins has a second value too, if TSM is on at Reset.
@@ -2894,10 +2908,11 @@ end
 local SIZE_WITH_TSM, SMALL_SIZE_WITH_TSM = "252 294", "252 100"
 local SIZE_WITH_TSM_AT_200, SMALL_SIZE_WITH_TSM_AT_200 = 32 + 380 .. " 418", 32 + 380 .. " 152"
 
--- A session of half an hour that runs, with TSM, and with the window dragged to 500 600. fields: of the session.
--- saved, texts, prices: more for newGame
+-- A session of half an hour that runs, with TSM, with the second value switched on, and with the window dragged to 500
+-- 600. fields: of the session. saved, texts, prices: more for newGame
 local function newHalfHour(fields, saved, texts, prices)
   local character = savedSession({ activeSeconds = 1800, runningSince = 7, lines = {} }).character
+  character.trackerTSM = true
   for key, value in pairs(fields or {}) do character.session[key] = value end
   saved = saved or {}
   saved.character, saved.market = character, saved.market or sellAll
@@ -2916,8 +2931,30 @@ do -- "Half an hour"
   expectEqual("half an hour, small", game.small(), "1g 2s | 00:30:00 | Auction | 1g 20s | pause | light")
 end
 
+-- A sword that is bound as soon as it is picked up: nobody can sell it at the auction house, so it is in the second
+-- value with its vendor price, per hour too. What TSM would say is 1 gold.
+do
+  local game = newHalfHour()
+  game.kinds[SWORD] = { 2, 1 }
+  game.lootItem(SWORD)
+  expectEqual("only bound loot, values", game.values(), "2s | 00:30:00 | 0c | 1s | 1s")
+  expectEqual("only bound loot", game.shown(), "2s | 1s")
+  game.clickArrow("Minimize")
+  expectEqual("only bound loot, small", game.small(), "2s | 00:30:00 | Auction | 2s | pause | light")
+
+  game = newHalfHour()
+  game.kinds[SWORD], game.tsm.prices["i:" .. CLOTH] = { 2, 1 }, 1000
+  game.lootCoins(50, 0)
+  game.lootItem(SWORD)
+  game.lootItem(CLOTH)
+  expectEqual("bound loot among other loot, values", game.values(), "1g 4s | 00:30:00 | 50s | 2s | 52s")
+  expectEqual("bound loot among other loot", game.shown(), "1g 22s | 61s")
+  game.press("Reset")
+  expectEqual("bound loot among other loot, saved", game.entry(1).copper .. " " .. game.second(1), "5200 900")
+end
+
 do -- "First minute", and pale while a price is missing. game.shown compares line and row with the number.
-  local game = newGame({ market = sellAll }, 1000, "login", nil, newPrices())
+  local game = newGame({ market = sellAll, character = switchedOn() }, 1000, "login", nil, newPrices())
   game.type("")
   expectEqual("no session", game.shown(), "-- | --")
   game.press("Start")
@@ -2962,7 +2999,8 @@ for _, case in ipairs({
     lines = "78 30, 288 36, 324 36",
     places = "58 1 302 0, 356 -3 28 28, 384 -3 28 28, 152 108 112 30, 272 114 54 18, 12 67 32 32" },
 }) do
-  local game = newGame({ scale = case.scale, market = sellAll }, 1000, "login", nil, newPrices())
+  local game = newGame({ scale = case.scale, market = sellAll, character = switchedOn() }, 1000, "login", nil,
+    newPrices())
   game.type("")
   local buttons
   local function expectPlaces(name)
@@ -3274,14 +3312,17 @@ for name, market in pairs({
   end,
   ["the switch is off"] = sellAll,
 }) do
-  local saved = { scale = 1, market = market, character = { window = { isOpen = true } } }
-  if name == "the switch is off" then saved.character.trackerTSM = false end
-  expectEqual("no session, " .. name, measureForms(newGame(saved, 1000, "login")), AT_100)
+  local isOn = name ~= "the switch is off" -- or else nothing would say that the reason counts, and not the switch
+  local saved = { scale = 1, market = market, character = { window = { isOpen = true }, trackerTSM = isOn or nil } }
+  local first = newGame(saved, 1000, "login")
+  expectEqual("the switch, " .. name, first.isTSMOn(), isOn)
+  expectEqual("no session, " .. name, measureForms(first), AT_100)
   saved.scale = 2
   expectEqual("no session at 200%, " .. name, measureForms(newGame(saved, 1000, "login")), AT_200)
 
   local game = newHalfHour({ coins = 5000 }, { market = market })
-  if name == "the switch is off" then game.switchTSM(false) end
+  if not isOn then game.switchTSM(false) end
+  expectEqual("the switch in a session, " .. name, game.isTSMOn(), isOn)
   game.lootItem(CLOTH)
   game.wait(10)
   expect("a session, " .. name, game, "1g 1s | 00:30:10 | 50s | 1s | 51s", " | Sell Price | Pause", "light")
@@ -3302,13 +3343,79 @@ for name, market in pairs({
     .. "Total: 53s\nCoins: 52s (gold)\nItems: 1s (gold)\n\n" .. INCOMPLETE .. " (white)\n" .. GROUP_SHARE .. " (white)")
 end
 
+-- A character who has never touched the switch: with TSM the tracker looks and counts as without it, in both forms and
+-- with every note, and no price is asked for.
+do
+  local seen = {}
+  for index, market in ipairs({ function() end, sellAll }) do
+    local lines = {}
+    local game = newGame({ market = market, character = {} }, 1000, "login", nil, newPrices())
+    local function look()
+      expectEqual("never switched on, the second value", game.shown(), "none")
+      expectEqual("never switched on, a word about it", game.saysAuction(game.GoblinHubGoldTracker), false)
+      table.insert(lines, game.values() .. " " .. game.words() .. " " .. game.signs() .. " " .. game.size())
+      game.clickArrow("Minimize")
+      expectEqual("never switched on, the second value, small", game.shown(), "none")
+      game.pointAt("window")
+      table.insert(lines, game.small() .. " " .. game.size() .. " " .. game.tooltip())
+      game.pointAt()
+      game.clickArrow("Maximize")
+    end
+    game.type("")
+    look()
+    game.press("Start")
+    game.tsm.takeCounts()
+    game.lootItem(SWORD, 2)
+    game.lootCoins(3, 8)
+    look()
+    game.shareCoins(2)
+    game.fire("CHAT_MSG_LOOT", HIDDEN)
+    game.wait(60)
+    look()
+    expectEqual("never switched on, what is asked", game.tsm.takeCounts(), "")
+    expectEqual("never switched on, the switch", game.isTSMOn(), false)
+    game.press("Reset")
+    look()
+    table.insert(lines, game.history() .. " " .. game.second(1))
+    expectEqual("never switched on, what is saved of the switch", game.leave().character.trackerTSM, nil)
+    seen[index] = table.concat(lines, "\n")
+    assert(not seen[index]:find("[Aa]uction"), "never switched on, a word about auction prices")
+  end
+  expectEqual("never switched on, with TSM as without it", seen[2], seen[1])
+end
+
+-- In v0.1.0-alpha the second value was on without a click, and nothing was saved for that. So now it is gone until the
+-- player switches it on, in the middle of a session too. Then what was counted with it is there again, and what was
+-- looted in between has its vendor price.
+do
+  local game = newHalfHour({ coins = 5000 })
+  game.lootItem(CLOTH)
+  expectEqual("before the update", game.shown(), "3g | 1g 50s")
+  local saved = game.leave()
+  saved.character.trackerTSM, saved.market = nil, sellAll
+  game = newGame(saved, 1000, "reload", nil, newPrices())
+  expectEqual("after the update", game.shown(), "none")
+  expect("after the update", game, "1g 2s | 00:30:00 | 50s | 1s | 51s", " | Sell Price | Pause", "light")
+  expectEqual("after the update, what was counted", game.second(), "9900")
+  game.lootItem(SWORD)
+  expectEqual("an item after the update", game.shown(), "none")
+  expect("an item after the update", game, "1g 4s | 00:30:00 | 50s | 2s | 52s", " | Sell Price | Pause", "light")
+  game.switchTSM(true)
+  expectEqual("switched on after the update", game.shown(), "3g 2s | 1g 51s")
+  expect("switched on after the update", game, "1g 4s | 00:30:00 | 50s | 2s | 52s",
+    SECOND_MISSED .. " | Sell Price | Pause", "light")
+  game.press("Reset")
+  expectEqual("switched on after the update, saved", game.entry(1).copper .. " " .. game.second(1),
+    "5200 9900, some missed")
+end
+
 -- "Where TSM does not appear": the button at the minimap, the entry there and the line in the chat after a login say
 -- the same with TSM as without it.
 for _, isClosed in ipairs({ false, true }) do
   local seen = {}
   for index, market in ipairs({ function() end, sellAll }) do
     local saved = farmed({ isIncomplete = true, waiting = { [SWORD] = 1 } })
-    saved.character.window, saved.market = { isOpen = not isClosed }, market
+    saved.character.window, saved.market, saved.character.trackerTSM = { isOpen = not isClosed }, market, true
     local game = newGame(saved, 1000, "login")
     game.wait(5)
     game.pointAtEntry()
@@ -4241,7 +4348,7 @@ do
     local saved = { market = function(tsm)
       sellAll(tsm)
       tsm.prices["i:" .. HERB] = 5
-    end, neverSplits = neverSplits }
+    end, character = switchedOn(), neverSplits = neverSplits }
     local game, place, looted = startAt(STRATHOLME, "large", saved), STRATHOLME, 0
     game.kinds = { [CLOTH] = { 2, 0 }, [SWORD] = { 2, 0 }, [HERB] = { 2, 0 } }
     local function arriveAll()
@@ -4649,7 +4756,7 @@ for mix = 0, 31 do
     isIncomplete = has(1), activeSeconds = has(2) and 59 or 60, secondMissed = has(4) or nil, hasShare = has(8) or nil,
     waiting = has(16) and { [SWORD] = 1 } or {}, lines = {}, secondMore = 10000,
   })
-  saved.market = sellAll
+  saved.market, saved.character.trackerTSM = sellAll, true
   local game = pointAtSmall(saved, 1000, "login")
   expectEqual(name, game.tooltip(), BELOW .. "Total: 3g 40s 15c\nAuction: 4g 40s 15c (gold)\nCoins: 1g 22s 35c (gold)\n"
     .. "Items: 2g 17s 80c (gold)" .. (#notes > 0 and "\n" .. white(unpack(notes)) or "") .. AUCTION_NOTE)
@@ -4695,7 +4802,7 @@ do -- "Small tracker": the mouse moves across its line "Auction", and the toolti
   game.clickArrow("Minimize")
   game.pointAt("window")
   expectEqual("small without a session", game.tooltip(), BELOW .. "No session" .. white(SAVED))
-  game = pointAtSmall({ market = sellAll }, 1000, "login")
+  game = pointAtSmall({ market = sellAll, character = switchedOn() }, 1000, "login")
   expectEqual("small, no session was started", game.tooltip(), BELOW .. "No session")
 end
 
@@ -4797,7 +4904,7 @@ for parts, cases in pairs({
 }) do
   for part in parts:gmatch("%a+") do
     local saved = farmed()
-    if parts == "line row" then saved.market = sellAll end
+    if parts == "line row" then saved.market, saved.character.trackerTSM = sellAll, true end
     local game = newGame(saved, 1000, "login")
     if parts == "window play" then game.clickArrow("Minimize") end
     for _, case in ipairs(cases) do
@@ -4960,7 +5067,7 @@ for _, scale in ipairs({ 1, 2 }) do
   local at = ", Text Size " .. scale
   local LINE, ROW, HALF = "12 54 232 16", "12 222 232 24", 116
   if scale == 2 then LINE, ROW, HALF = "12 78 392 30", "12 324 392 36", 196 end
-  local game = newGame({ scale = scale, market = sellAll }, 1000, "login", nil, newPrices())
+  local game = newGame({ scale = scale, market = sellAll, character = switchedOn() }, 1000, "login", nil, newPrices())
   game.type("")
 
   -- "On the number": wherever the mouse is on line or row, in every state
@@ -5129,7 +5236,7 @@ for _, place in ipairs({
     for _, isTaken in ipairs({ false, true }) do
       local name = ("%s at the %s%s"):format(ending, place, isTaken and ", taken by someone else" or "")
       local saved = farmed()
-      if part == "line" or part == "row" then saved.market = sellAll end
+      if part == "line" or part == "row" then saved.market, saved.character.trackerTSM = sellAll, true end
       local game = newGame(saved, 1000, "login")
       if form == "small" then game.clickArrow("Minimize") end
       game.pointAt(part)

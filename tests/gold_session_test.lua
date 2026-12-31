@@ -1037,6 +1037,7 @@ for index, case in ipairs({
   expectEqual(name .. ", sum", ns.getSecondSum(entry), expectedMore and 1000 + expectedMore)
   entry.secondMore, entry.secondMissed = nil, nil
   expectEqual(name .. ", everything else", (standIns.listFields(entry):gsub("table: [^,]+", "")), before)
+  session.activeSeconds, session.runningSince = 0, START -- begins anew, because the clock never goes back
   expectNoEntry(name .. ", too short", session, 59, "tooShort")
 end
 do -- What TSM says saves no session that would not be saved without it.

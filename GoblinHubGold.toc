@@ -31,3 +31,4 @@ Tracker.lua
 History.lua
 LootWindow.xml
 LootWindow.lua
+Options.lua

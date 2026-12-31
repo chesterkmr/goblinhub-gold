@@ -1,0 +1,99 @@
+# GoblinHub Gold
+
+A WoW Forever addon that shows how much gold you make per hour, from the coins you loot and the vendor price of the items.
+
+- A loot list has every coin and item you got, with the time and what it's worth.
+- Finished sessions go into a history for all your characters, so you can see where you make the most gold.
+- A button at the minimap opens the tracker and shows when your session is paused.
+- If you have the addon TradeSkillMaster, you also see what your loot is worth at the auction house.
+
+Everything but the auction prices works without any other addon. GoblinHub Gold is still in development, and its own texts are in English, whatever language your game is in. If you want to see your XP per hour too, there's [GoblinHub XP](https://github.com/chesterkmr/goblinhub-xp).
+
+[Install](#install) · [Commands](#commands) · [Report a problem](#report-a-problem)
+
+## The tracker
+
+Click the round button with the gold coins, at the upper left of your minimap, and press Start. After one minute you see your gold per hour. Below it are the coins you looted, the items at their vendor price, and the total. The gold part of the bar is coins, the gray part is items.
+
+- Only what you loot while a session is running counts. If you close the window, the session keeps running.
+- When you log out, the session is paused, and nothing counts until you press Resume after your next login. Until then the button at the minimap has a small pause sign.
+- Reset ends the session and saves it to the history. It doesn't ask first, and a session under one minute or with nothing counted isn't saved.
+- When you enter a dungeon or raid, a running session of at least one minute is saved the same way, and a new one starts. If it's the same dungeon as before, the session goes on instead, so press Reset and Start between two runs if you want them apart.
+- If the game crashes, everything since your last login or `/reload` is lost, including the sessions you saved in that time.
+
+If the window takes up too much room, click the arrow in its title bar. The small window has your gold per hour, how long the session has run, and a button to start and pause. Point at it to see the rest.
+
+## What counts
+
+Only loot counts, and that includes herbs, ore and fish. Quest rewards, purchases, sales, crafted items, mail, trades and auctions don't.
+
+- In a group, your own items count and your share of the coins, whoever loots them.
+- The vendor prices come from the game, which may list one for an item that no vendor buys. The item still counts at that price, so try selling a single piece before you farm more of it.
+- An item whose price is still loading is added as soon as the price is there. If you press Reset before then, that price is missing from the saved session, and the history marks it as incomplete.
+- In Korean only coins count, because the game uses the same message for looted and bought items.
+
+## The loot list
+
+The small button in front of "Total" in the large window opens the loot list of your session, with the newest loot at the top. For a saved session, click it in the history.
+
+While your mouse is on the list or you've scrolled down, new loot waits so that nothing moves. "3 new" above the list tells you how much is waiting. Click it to jump back to the top.
+
+Only your last 20 sessions keep their loot list, all characters together, and a list holds 1,000 lines at most. Older lists and lines are deleted for good, but the totals still count everything.
+
+## The history
+
+The History button in the large window shows the saved sessions of all your characters, each named after the place where you spent the most time. Click a session for its loot list. The red X that appears when you point at it deletes the session and its list, but asks you first.
+
+At the top is your best session. It's picked by vendor price, even if you have auction prices. Short sessions count too, so a single lucky drop can put one there. Delete it if you don't want it.
+
+## Auction prices
+
+If you have TradeSkillMaster and its desktop app, the tracker and the loot list show a second value called "Auction", and so does the history when you point at a session. It's the market value of your loot on your realm, or the average of your region if your realm has none.
+
+- It's what sellers ask, which for some items is far more than buyers pay, and the auction house cut isn't taken off.
+- Soulbound and gray items, and items without an auction price, count at their vendor price.
+- Each item keeps the price it had when you looted it. New prices count after you log in or type `/reload`.
+- To hide the second value, untick "Auction prices" in the options. That's only for the character you're playing, and what you loot while it's off counts at its vendor price for good. If the box is gray, the note beside it says why.
+
+Auction prices: Pricing data from TradeSkillMaster (https://tradeskillmaster.com). GoblinHub Gold is neither from TradeSkillMaster nor endorsed by it.
+
+## The button at the minimap
+
+Click it to show or hide the tracker, right-click it for the options, and drag it to move it along the edge of the minimap.
+
+- At first it may lie on another addon's button. Drag it away once, and it stays where you put it.
+- Addons that arrange or fade the buttons at the minimap, such as BasicMinimap and SexyMap, leave this one alone.
+- To hide it, untick "Minimap button" in the options. You can still open the tracker with `/goblingold` or from the game's addon list at the minimap.
+
+The options also have the text size, the auction prices, and Reset Position for windows you've moved.
+
+## Install
+
+1. Open the [Releases page](https://github.com/chesterkmr/goblinhub-gold/releases). Under Assets of the newest version, download the zip whose name starts with `GoblinHubGold`, not "Source code".
+2. Unzip it into `World of Warcraft/_forever_/Interface/AddOns`, so that `AddOns/GoblinHubGold/GoblinHubGold.toc` exists.
+3. Start the game. If it's already running, restart it.
+
+To update, replace the old `GoblinHubGold` folder with the new one and restart the game. Your settings, sessions, history and loot lists are kept.
+
+If the game lists GoblinHub Gold as out of date, tick "Load out of date AddOns" in the AddOns list.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/goblingold` | Shows or hides the tracker |
+| `/goblingold options` | Opens the options |
+
+## Report a problem
+
+Open an issue on the [Issues page](https://github.com/chesterkmr/goblinhub-gold/issues). Say which version of GoblinHub Gold you have, which language your game is in and what you did, and add a screenshot or the text of the Lua error.
+
+If loot was counted wrongly, name the item and add a screenshot of its line in the chat. If it's about the button, say which other addons change your minimap.
+
+## Development
+
+There's no build step. `sh tools/check.sh` runs all checks and needs `luacheck` and `luajit`. On Windows, run it in Git Bash.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

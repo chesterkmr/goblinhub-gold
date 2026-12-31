@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: GoblinHub Gold
-## Notes: Your gold per hour, the loot behind it, and a history of your sessions.
+## Notes: Your gold per hour, a list of your loot, and a history of your sessions.
 ## Author: chesterkmr
 ## Version: @project-version@
 ## Category: GoblinHub

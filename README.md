@@ -5,7 +5,7 @@ A WoW Forever addon that shows how much gold you make per hour, from the coins y
 - A loot list has every coin and item you got, with the time and what it's worth.
 - Finished sessions go into a history for all your characters, so you can see where you make the most gold.
 - A button at the minimap opens the tracker and shows when your session is paused.
-- If you have the addon TradeSkillMaster, you also see what your loot is worth at the auction house.
+- If you have the addon TradeSkillMaster, you can turn on auction prices, which show what your loot is worth at the auction house.
 
 Everything but the auction prices works without any other addon. GoblinHub Gold is still in development, and its own texts are in English, whatever language your game is in. If you want to see your XP per hour too, there's [GoblinHub XP](https://github.com/chesterkmr/goblinhub-xp).
 
@@ -44,16 +44,19 @@ Only your last 20 sessions keep their loot list, all characters together, and a 
 
 The History button in the large window shows the saved sessions of all your characters, each named after the place where you spent the most time. Click a session for its loot list. The red X that appears when you point at it deletes the session and its list, but asks you first.
 
-At the top is your best session. It's picked by vendor price, even if you have auction prices. Short sessions count too, so a single lucky drop can put one there. Delete it if you don't want it.
+At the top is your best session. It's picked by vendor price, even while auction prices are on. Short sessions count too, so a single lucky drop can put one there. Delete it if you don't want it.
 
 ## Auction prices
 
-If you have TradeSkillMaster and its desktop app, the tracker and the loot list show a second value called "Auction", and so does the history when you point at a session. It's the market value of your loot on your realm, or the average of your region if your realm has none.
+Auction prices are off at first. If you have TradeSkillMaster and its desktop app, type `/goblingold options` and tick "Auction prices", once for each character. If the box is gray, the note beside it says why.
+
+The tracker and the loot list then show a second value called "Auction", and so does the history when you point at a session. It's the market value of your loot on your realm, or the average of your region if your realm has none.
 
 - It's what sellers ask, which for some items is far more than buyers pay, and the auction house cut isn't taken off.
-- Soulbound and gray items, and items without an auction price, count at their vendor price.
+- "Auction" includes everything you loot, coins too, both in total and per hour. Soulbound and gray items, and items without an auction price, count at their vendor price.
 - Each item keeps the price it had when you looted it. New prices count after you log in or type `/reload`.
-- To hide the second value, untick "Auction prices" in the options. That's only for the character you're playing, and what you loot while it's off counts at its vendor price for good. If the box is gray, the note beside it says why.
+- What you loot while auction prices are off counts in "Auction" at its vendor price for good. A session in which they were never on doesn't get an auction value later either.
+- Defaults in the options turns auction prices off again, but only for the character you're playing.
 
 Auction prices: Pricing data from TradeSkillMaster (https://tradeskillmaster.com). GoblinHub Gold is neither from TradeSkillMaster nor endorsed by it.
 
@@ -65,7 +68,7 @@ Click it to show or hide the tracker, right-click it for the options, and drag i
 - Addons that arrange or fade the buttons at the minimap, such as BasicMinimap and SexyMap, leave this one alone.
 - To hide it, untick "Minimap button" in the options. You can still open the tracker with `/goblingold` or from the game's addon list at the minimap.
 
-The options also have the text size, the auction prices, and Reset Position for windows you've moved.
+The options also have the text size, the switch for auction prices, and Reset Position for windows you've moved.
 
 ## Install
 

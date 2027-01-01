@@ -5,7 +5,7 @@
 -- outside the game.
 --
 -- A session is one of Sessions.lua with { coins, items, waiting, isIncomplete, hasShare, lines, isCut, secondMore,
--- secondMissed }. Amounts are in copper.
+-- secondMissed, itemSums, raritySums }. Amounts are in copper.
 --   waiting: [item link] = count, looted but not in items yet, because the price is still missing
 --   isIncomplete: true once some loot could not be counted
 --   hasShare: true once coins has a share of group coins, missing until then
@@ -21,20 +21,25 @@
 --     none of them had such a price, and missing until one was counted while these prices were on. Only getSecondSum
 --     makes a sum of it.
 --   secondMissed: true once an item was counted without asking for its second price, missing until then
+--   itemSums, raritySums: what each item and each rarity has brought. Only GoldShares.lua reads and writes them, and
+--     says what they hold. No amount ever comes from them either.
 --
 -- An entry of the gold history is one of Sessions.lua with { copper, isIncomplete, secondMore, secondMissed, lines,
--- isCut, isDropped }.
+-- isCut, isDropped, coins, hasShare, raritySums, itemSums }.
 --   secondMore: as above, but 0 in place of missing if the second prices were on at the end. So it is missing only if
 --     they were off then and for every item.
 --   secondMissed: as above, only beside secondMore
 --   lines, isCut: as above, but lines is missing if there is none. Whoever shows the lines takes only what readLine
 --     understands.
 --   isDropped: true if its lines went because only 20 entries keep theirs
+--   coins, hasShare, raritySums: as above. All three are missing in an entry of v0.2.0-alpha or older.
+--   itemSums: as above, but only 100 entries keep theirs
 
 local _, ns = ...
 
 local SILVER, GOLD = 100, 10000 -- in copper
 local MAX_LINES, MAX_LISTS = 1000, 20 -- of a session, and how many entries of the gold history keep their lines
+local MAX_ITEM_LISTS = 100 -- how many of them keep the sums of their items
 local MAX_DIGITS = 14 -- a longer number is not written in full by ".."
 local MAX_TIME_DIGITS = 10 -- of the time in a line, up to the year 2286. From the year 3000 on there may be no date.
 local WAITING, NO_SECOND = "?", "-" -- in a line, in place of a price
@@ -49,10 +54,15 @@ local MIN_SHARE = 0.03
 function ns.startSession(now, startedAt, zone, kind)
   local session = {
     activeSeconds = 0, runningSince = now, coins = 0, items = 0, waiting = {}, isIncomplete = false,
-    startedAt = startedAt, zone = zone, zones = {}, lines = {},
+    startedAt = startedAt, zone = zone, zones = {}, lines = {}, itemSums = {}, raritySums = {},
   }
   ns.enterZone(session, now, zone, kind)
   return session
+end
+
+-- Returns whether it is a number that an amount can be. What a damaged file has left may have no end or be no number.
+function ns.isAmount(value)
+  return type(value) == "number" and value >= 0 and value < math.huge
 end
 
 -- Returns copper per hour, or nil in the first minute. From 1 gold up it is rounded down to full silver.
@@ -125,7 +135,7 @@ local function writeItem(time, copper, second, count, item)
 end
 
 -- Returns the part of a link from which the game makes a tooltip, or the link itself if it has no such part.
-local function getItemPart(link)
+function ns.getItemPart(link)
   return link:match("|H(.-)|h") or link
 end
 
@@ -143,7 +153,7 @@ end
 -- counted: an item whose price is there at once is always in the last line. If some were cut, it ends at the oldest.
 -- price, second: copper for one. second is nil without a second price. changed: gets [old line] = new line
 local function fillLines(session, link, count, price, second, changed)
-  local lines, item = session.lines, getItemPart(link)
+  local lines, item = session.lines, ns.getItemPart(link)
   for place = #lines, 1, -1 do
     local line = lines[place]
     local time, ownCount, ownItem = line:match("^(%d+) %? %S+ (%d+) (.+)$")
@@ -185,7 +195,7 @@ function ns.reopenLines(session)
   table.sort(places)
   local isWaiting = {} -- [item part] = true
   for link in pairs(session.waiting) do
-    isWaiting[getItemPart(link)] = true
+    isWaiting[ns.getItemPart(link)] = true
   end
   for _, place in ipairs(places) do
     local line = ns.readLine(saved[place])
@@ -210,7 +220,7 @@ end
 -- waits too.
 function ns.addItem(session, link, count, time)
   session.waiting[link] = (session.waiting[link] or 0) + count
-  return addLine(session, writeItem(time, WAITING, NO_SECOND, count, getItemPart(link)))
+  return addLine(session, writeItem(time, WAITING, NO_SECOND, count, ns.getItemPart(link)))
 end
 
 -- Counts what an item brings more by its second price. Returns that price, nil if only the vendor price counts.
@@ -262,8 +272,12 @@ function ns.countWaiting(session, getPrice, getSecondPrice)
   -- Only now, when all amounts are counted: nothing that another addon does may cost one.
   local changed = {}
   for _, item in ipairs(counted) do
-    local second = countSecond(session, item, getSecondPrice)
-    fillLines(session, item.link, item.count, item.price, second, changed)
+    item.second = countSecond(session, item, getSecondPrice)
+    fillLines(session, item.link, item.count, item.price, item.second, changed)
+  end
+  -- Last, in a loop of its own: an error here costs the rarity of an item, and neither an amount nor a line.
+  for _, item in ipairs(counted) do
+    ns.addItemSum(session, item) -- from GoldShares.lua
   end
   return session.items > itemsBefore, next(changed) and changed
 end
@@ -301,26 +315,36 @@ function ns.toEntry(session, now, finishedAt, character, onlyCoins, isSecondOn)
     isIncomplete = session.isIncomplete or onlyCoins or next(session.waiting) ~= nil,
     secondMore = secondMore,
     secondMissed = secondMore ~= nil and session.secondMissed or nil,
+    coins = session.coins, hasShare = session.hasShare, raritySums = session.raritySums,
   }
 end
 
--- Hands the lines of a session that was saved over to its entry.
+-- Hands the lines of a session that was saved, and the sums of its items, over to its entry.
 function ns.moveLines(entry, session)
   if session.lines[1] then
     entry.lines = session.lines
   end
   entry.isCut = session.isCut
+  entry.itemSums = session.itemSums
 end
 
--- Only 20 entries of the gold history keep their lines: the newest one, wherever it stands, and the first of the
--- others. Changes nothing else of an entry.
+-- Only 20 entries of the gold history keep their lines, and 100 the sums of their items: the newest one, wherever it
+-- stands, and the first of the others. Changes nothing else of an entry.
 function ns.limitLists(history, newest)
-  local count = newest.lines and 1 or 0
+  local lists, itemLists = newest.lines and 1 or 0, newest.itemSums and 1 or 0
   for _, entry in ipairs(history) do
-    if type(entry) == "table" and entry.lines and entry ~= newest then
-      count = count + 1
-      if count > MAX_LISTS then
-        entry.lines, entry.isCut, entry.isDropped = nil, nil, true
+    if type(entry) == "table" and entry ~= newest then
+      if entry.lines then
+        lists = lists + 1
+        if lists > MAX_LISTS then
+          entry.lines, entry.isCut, entry.isDropped = nil, nil, true
+        end
+      end
+      if entry.itemSums then
+        itemLists = itemLists + 1
+        if itemLists > MAX_ITEM_LISTS then
+          entry.itemSums = nil
+        end
       end
     end
   end

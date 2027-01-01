@@ -1861,16 +1861,22 @@ end
 
 do
   local damaged = { "text", { session = 5 }, { session = {} } }
+  local noAmounts = { -1, math.huge, -math.huge, 0 / 0 }
   for _, waiting in ipairs({ { link = "text" }, { link = {} }, { [5] = 1 } }) do
     table.insert(damaged, farmed({ waiting = waiting }).character)
   end
+  for _, count in ipairs(noAmounts) do table.insert(damaged, farmed({ waiting = { link = count } }).character) end
   for _, field in ipairs({ "activeSeconds", "coins", "items", "waiting" }) do
     local character = farmed({ runningSince = 9000 }).character
     character.session[field] = nil
     table.insert(damaged, character)
-    character = farmed().character
-    character.session[field] = "text"
-    table.insert(damaged, character)
+    for _, value in ipairs({ "text", {}, unpack(noAmounts) }) do
+      if field ~= "waiting" or type(value) ~= "table" then -- an empty waiting list is right
+        character = farmed().character
+        character.session[field] = value
+        table.insert(damaged, character)
+      end
+    end
   end
   for index, character in ipairs(damaged) do
     for _, arrival in ipairs({ "login", "reload" }) do
@@ -2502,14 +2508,15 @@ end
 
 -- An error in the lines costs lines, never an amount: the same session with each of these functions broken in turn,
 -- and once with none. false: none
-for _, broken in ipairs({ false, "readLine", "moveLines", "limitLists" }) do
+for _, broken in ipairs({ false, "readLine", "reopenSums", "moveLines", "limitLists" }) do
   local at = broken and ", with an error in " .. broken or ", without an error"
+  local isBrokenAtLogin = broken == "readLine" or broken == "reopenSums"
   local prices = { [CLOTH] = 13 }
   local function relog(game, arrival)
     local saved = game.leave()
     saved.zone, saved.instance, saved.broken = "The Barrens", { "Wailing Caverns", "party" }, broken
     game = newGame(saved, 1000, arrival, nil, prices)
-    expectEqual("errors after a " .. arrival .. at, game.errors, broken == "readLine" and 1 or 0)
+    expectEqual("errors after a " .. arrival .. at, game.errors, isBrokenAtLogin and 1 or 0)
     expectEqual("open after a " .. arrival .. at, game.isOpen(), true)
     return game
   end
@@ -2554,7 +2561,7 @@ for _, broken in ipairs({ false, "readLine", "moveLines", "limitLists" }) do
   local entry = TUESDAY .. " Wailing Caverns Anna 1500 2186"
   expectEqual("history" .. at, game.history(), entry)
   expectEqual("zones" .. at, game.savedZones(),
-    ("Wailing Caverns party %d, Duskwood 100"):format(broken == "readLine" and 1399 or 1400))
+    ("Wailing Caverns party %d, Duskwood 100"):format(isBrokenAtLogin and 1399 or 1400))
   -- With the price that had come by then
   expectResting("after Reset" .. at, game, savedWith("52s 46c"), "15s 8c | 6s 78c | 21s 86c")
   expectEqual("listens to after Reset" .. at, game.listens(), "")
@@ -2585,6 +2592,221 @@ for _, broken in ipairs({ false, "readLine", "moveLines", "limitLists" }) do
   game.tick()
   expect("after two doors" .. at, game, "First minute | 00:00:03 | 2s | 0c | 2s",
     LAST_SAVED .. " | Sell Price | Pause", "light")
+end
+
+-- What each item and each rarity has brought. What it is worked out from is in tests/gold_shares_test.lua.
+
+local FANG = "|cnIQ0:|Hitem:7073::::::::1:1491:::::::::|h[Broken Fang]|h|r"
+-- 5 silver, 2 more as a share, 10 cloth, 2 fangs and a sword, and what is kept of them
+local SHARED_ITEMS = "item:2488 2 400 0 1, item:2589 1 130 0 10, item:7073 0 14 0 2"
+local SHARED_RARITIES = "0 14, 1 130, 2 400"
+local function newKinds() return { [FANG] = { 0, 0 }, [SWORD] = { 2, 2 } } end
+
+-- amounts: a session or an entry
+local function expectSums(name, amounts, items, rarities)
+  expectEqual(name .. ", its items", amounts.itemSums and standIns.listFields(amounts.itemSums) or "none", items)
+  expectEqual(name .. ", its rarities", standIns.listFields(amounts.raritySums), rarities)
+end
+
+-- Each way in which a session can end
+for name, finish in pairs({
+  ["Reset"] = function(game)
+    game.press("Reset")
+    game.press("Start")
+  end,
+  ["a door"] = function(game) game.goTo(SCHOLOMANCE) end,
+  ["Start in another dungeon"] = function(game)
+    game.press("Pause")
+    game.goTo(SCHOLOMANCE)
+    game.press("Start")
+  end,
+}) do
+  for _, isReopened in ipairs({ false, true }) do -- whether there is a reload before
+    local at = ", " .. name .. (isReopened and ", after a reload" or "")
+    local prices = { [CLOTH] = 13, [FANG] = 7 }
+    local game = newGame({ zone = STRATHOLME[1], instance = { STRATHOLME[2], STRATHOLME[3] } }, 1000, "login", nil,
+      prices)
+    game.kinds = newKinds()
+    game.type("")
+    game.press("Start")
+    game.lootCoins(5, 0)
+    game.shareCoins(2)
+    game.lootItem(CLOTH, 10)
+    game.lootItem(SWORD)
+    game.lootItem(FANG, 2)
+    expectSums("while the sword waits" .. at, game.session(), "item:2589 1 130 0 10, item:7073 0 14 0 2", "0 14, 1 130")
+    game.arrive(SWORD, 400)
+    game.nextFrame()
+    expectSums("with the sword" .. at, game.session(), SHARED_ITEMS, SHARED_RARITIES)
+    game.pass(600)
+    if isReopened then
+      local saved = game.leave()
+      saved.zone, saved.instance = STRATHOLME[1], { STRATHOLME[2], STRATHOLME[3] }
+      game = newGame(saved, 5, "reload", nil, prices)
+      game.kinds = newKinds()
+      expectSums("after a reload" .. at, game.session(), SHARED_ITEMS, SHARED_RARITIES)
+    end
+
+    finish(game)
+    local entry = game.entry(1)
+    expectEqual("its amounts" .. at, ("%d %d %s"):format(entry.copper, entry.coins, tostring(entry.hasShare)),
+      "1244 700 true")
+    expectSums("the entry" .. at, entry, SHARED_ITEMS, SHARED_RARITIES)
+    expectSums("the new session" .. at, game.session(), "", "")
+    expectEqual("the new session, a share" .. at, game.session().hasShare, nil)
+    game.lootItem(CLOTH, 3)
+    expectSums("loot of the new session" .. at, game.session(), "item:2589 1 39 0 3", "1 39")
+    expectSums("the entry after it" .. at, entry, SHARED_ITEMS, SHARED_RARITIES)
+    entry = newGame(game.leave(), 5, "login").entry(1)
+    expectSums("the entry after a login" .. at, entry, SHARED_ITEMS, SHARED_RARITIES)
+  end
+end
+
+do -- the 101st session: the oldest one loses its items and nothing else
+  local history = {}
+  for index = 1, 100 do
+    history[index] = {
+      startedAt = MONDAY - index, character = "Anna", seconds = 60, copper = 100, coins = 40, hasShare = true,
+      raritySums = { [3] = 60 }, itemSums = { ["item:1"] = "3 60 0 1" }, lines = index <= 20 and { "1 100" } or nil,
+    }
+  end
+  local game = newGame({ account = { history = history } }, 1000, "login", nil, { [CLOTH] = 13 })
+  local before = game.history()
+  game.type("")
+  game.press("Start")
+  game.lootItem(CLOTH)
+  game.pass(60)
+  game.press("Reset")
+  expectEqual("the 101st session, history", game.history(), TUESDAY .. " Duskwood Anna 60 13, " .. before)
+  expectSums("the 101st session", game.entry(1), "item:2589 1 13 0 1", "1 13")
+  expectSums("the 101st session, the 100th one", game.entry(100), "item:1 3 60 0 1", "3 60")
+  expectSums("the 101st session, the oldest one", game.entry(101), "none", "3 60")
+  expectEqual("the 101st session, coins of the oldest one",
+    game.entry(101).coins .. " " .. tostring(game.entry(101).hasShare), "40 true")
+end
+
+-- A session that an older version has begun, which knows nothing of the sums. Each case: what has become of its lines,
+-- the items and the rarities after the login
+local OLD_ITEMS = SHARED_ITEMS:gsub("(item:%d+) %d", "%1 ?")
+for name, case in pairs({
+  ["all its lines"] = { function() end, OLD_ITEMS, "", OLD_ITEMS:gsub("%? 130 0 10", "1 143 0 11"), "1 143" },
+  ["a lost line"] = { function(session) table.remove(session.lines, 3) end, "", "", "item:2589 1 13 0 1", "1 13" },
+  ["no lines"] = { function(session) session.lines = nil end, "", "", "item:2589 1 13 0 1", "1 13" },
+}) do
+  for _, arrival in ipairs({ "login", "reload" }) do
+    local lose, items, rarities, laterItems, laterRarities = unpack(case, 1, 5)
+    local at = (", %s, %s"):format(name, arrival)
+    local prices = { [CLOTH] = 13, [FANG] = 7, [SWORD] = 400 }
+    local game = newGame(nil, 1000, "login", nil, prices)
+    game.kinds = newKinds()
+    game.type("")
+    game.press("Start")
+    game.lootCoins(5, 0)
+    game.shareCoins(2)
+    game.lootItem(CLOTH, 10)
+    game.lootItem(SWORD)
+    game.lootItem(FANG, 2)
+    game.pass(120)
+    game.tick()
+    local values = game.values():gsub("^.- | ", "")
+    local saved = game.leave()
+    saved.character.session.itemSums, saved.character.session.raritySums = nil, nil
+    lose(saved.character.session)
+    game = newGame(saved, 5, arrival, nil, prices)
+    expectSums("from an older version" .. at, game.session(), items, rarities)
+    expectEqual("from an older version, amounts" .. at, game.values():gsub("^.- | ", ""), values)
+    if arrival == "login" then game.press("Resume") end
+    game.lootItem(CLOTH)
+    expectSums("from an older version, new loot" .. at, game.session(), laterItems, laterRarities)
+    game.press("Reset")
+    expectEqual("from an older version, saved" .. at, game.history(), TUESDAY .. " Duskwood Anna 120 1257")
+    expectSums("from an older version, saved" .. at, game.entry(1), laterItems, laterRarities)
+  end
+end
+
+-- Damaged sums cost no amount, no time and no line.
+for _, field in ipairs({ "itemSums", "raritySums" }) do
+  for index = 1, 9 do
+    for _, isMember in ipairs({ false, true }) do -- whether only one of its values is damaged
+      for _, arrival in ipairs({ "login", "reload" }) do
+        local damaged = ({ nil, "text", 5, true, -1, math.huge, -math.huge, 0 / 0, { {} } })[index]
+        local at = (", damage %d of %s%s, %s"):format(index, field, isMember and ", one value" or "", arrival)
+        local game = newGame(nil, 1000, "login", nil, { [CLOTH] = 13 })
+        game.type("")
+        game.press("Start")
+        game.lootCoins(5, 0)
+        game.lootItem(CLOTH, 10)
+        game.pass(600)
+        local lines, saved = game.lines(), game.leave()
+        local sums = saved.character.session
+        if isMember then sums[field][field == "itemSums" and "item:2589" or 1] = damaged else sums[field] = damaged end
+        game = newGame(saved, 5, arrival, nil, { [CLOTH] = 13 })
+        expectEqual("values" .. at, game.values(), "37s 80c | 00:10:00 | 5s | 1s 30c | 6s 30c")
+        expectEqual("lines" .. at, game.lines(), lines)
+        expectSums("what the lines tell" .. at, game.session(), field == "itemSums" and "item:2589 ? 130 0 10"
+          or "item:2589 1 130 0 10", field == "itemSums" and "" or "1 130")
+        if arrival == "login" then game.press("Resume") end
+        game.lootItem(CLOTH)
+        expectSums("new loot" .. at, game.session(), "item:2589 1 143 0 11", "1 143")
+        game.press("Reset")
+        expectEqual("saved" .. at, game.history(), TUESDAY .. " Duskwood Anna 600 643")
+      end
+    end
+  end
+end
+
+for index = 1, 5 do -- whatever the sums are when Reset is pressed, the session is saved with its full amount
+  local at = ", sums at Reset " .. index
+  local game = newGame(nil, 1000, "login", nil, { [CLOTH] = 13 })
+  game.type("")
+  game.press("Start")
+  game.lootCoins(5, 0)
+  game.lootItem(CLOTH, 10)
+  game.pass(600)
+  local damaged = ({ nil, "text", 5, { 0 / 0, ["item:2589"] = "text" }, { math.huge } })[index]
+  game.session().itemSums, game.session().raritySums = damaged, damaged
+  game.press("Reset")
+  expectEqual("history" .. at, game.history(), TUESDAY .. " Duskwood Anna 600 630")
+  expectResting("after it" .. at, game, savedWith("37s 80c"), "5s | 1s 30c | 6s 30c")
+  game = newGame(game.leave(), 5, "login")
+  expectEqual("history after a login" .. at, game.history(), TUESDAY .. " Duskwood Anna 600 630")
+end
+
+do -- An error while an item is added comes after its amount and its line, and costs the drawing and the rarity.
+  local game = newGame({ broken = "addItemSum" }, 1000, "login", nil, { [CLOTH] = 13 })
+  game.type("")
+  game.press("Start")
+  game.lootCoins(3, 8)
+  game.lootItem(CLOTH, 5)
+  expectEqual("an error while an item is added, errors", game.errors, 1)
+  game.lootItem(SWORD, 2)
+  game.arrive(SWORD, 200)
+  expectEqual("an error while a late item is added", pcall(game.nextFrame), false)
+  game.pass(60)
+  game.lootCoins(1, 0) -- draws what is missing
+  game.tick()
+  expect("an error while an item is added", game, "5g 23s | 00:01:00 | 4s 8c | 4s 65c | 8s 73c",
+    " | Sell Price | Pause", "light")
+  expectIncomes("an error while an item is added", game.lines(), { 0, "308" }, { 0, "65 - 5 " .. CLOTH_PART },
+    { 0, "400 - 2 " .. SWORD_PART }, { 0, "100" })
+  expectSums("an error while an item is added", game.session(), "", "")
+  game.press("Reset")
+  expectEqual("an error while an item is added, history", game.history(), TUESDAY .. " Duskwood Anna 60 873")
+  expectResting("an error while an item is added, after Reset", game, savedWith("5g 23s"), "4s 8c | 4s 65c | 8s 73c")
+
+  -- If the price comes in the same frame as Reset, the click ends before it has done anything, and the next one saves.
+  game.press("Start")
+  game.lootItem(SWORD, 3)
+  game.prices[SWORD] = nil
+  game.lootItem(SWORD)
+  game.pass(60)
+  game.arrive(SWORD, 200)
+  expectEqual("an error at Reset", pcall(game.press, "Reset"), false)
+  expectEqual("an error at Reset, the session", game.session().items, 800)
+  expectEqual("an error at Reset, history", game.history(), TUESDAY .. " Duskwood Anna 60 873")
+  game.press("Reset")
+  expectEqual("Reset once more", game.history(),
+    TUESDAY .. " Duskwood Anna 60 800, " .. TUESDAY .. " Duskwood Anna 60 873")
 end
 
 -- The second value from the addon TradeSkillMaster, TSM for short. How it is worked out is in
@@ -2991,9 +3213,10 @@ do
         expectEqual("the same session " .. at, text, expected)
         expectEqual("the second value " .. at, tostring(entry.secondMore), isOn and SECOND[name] or "nil")
         entry.lines, entry.secondMore, entry.secondMissed = nil, nil, nil
+        expectEqual("the rarities " .. at, standIns.listFields(entry.raritySums), "1 1300")
         expectEqual("the entry " .. at, (standIns.listFields(entry):gsub("table: [^,]+", "{}")),
-          "character Anna, copper 1808, isIncomplete false, seconds 101, startedAt " .. TUESDAY
-            .. ", zone Duskwood, zones {}")
+          "character Anna, coins 508, copper 1808, hasShare true, isIncomplete false, itemSums {}, raritySums {}, "
+            .. "seconds 101, startedAt " .. TUESDAY .. ", zone Duskwood, zones {}")
       end
     end
   end
@@ -4121,8 +4344,8 @@ do -- everything that a session holds after a minute
   game.pass(70.5)
   game.press("Pause")
   expectEqual("the session", (standIns.listFields(game.session()):gsub("table: [^,]+", "{}")),
-    "activeSeconds 70.5, coins 500, inZone 1, isIncomplete false, items 0, lines {}, startedAt "
-      .. TUESDAY .. ", waiting {}, zone Duskwood, zones {}")
+    "activeSeconds 70.5, coins 500, inZone 1, isIncomplete false, itemSums {}, items 0, lines {}, raritySums {}, "
+      .. "startedAt " .. TUESDAY .. ", waiting {}, zone Duskwood, zones {}")
 end
 
 -- A language in which loot reads like a purchase
@@ -4720,9 +4943,12 @@ do
     arriveAll()
     local session, count = game.session(), 0
     local copper, more = session.coins + session.items, session.secondMore or 0
+    expectEqual("added up, the rarity of the session", session.raritySums[2] or 0, session.items)
     while game.entry(count + 1) do
       count = count + 1
-      copper, more = copper + game.entry(count).copper, more + game.entry(count).secondMore
+      local entry = game.entry(count)
+      copper, more = copper + entry.copper, more + entry.secondMore
+      expectEqual("added up, the rarity of entry " .. count, entry.raritySums[2] or 0, entry.copper - entry.coins)
     end
     return looted, copper, more, count
   end

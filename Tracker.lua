@@ -7,8 +7,8 @@
 -- value that comes of it in a line below the number and a row below Total. The button in front of Total opens the list
 -- of the loot, whose window is in LootWindow.lua. After a Reset that saved, the rows keep the amounts of that session
 -- in gray until the next Start.
--- In this order: the amounts, then the second value and the lines, then the drawing, then the window with the list. So
--- an error in a line costs what stands behind it, and never an amount.
+-- In this order: the amounts, then the second value and the lines, then the sums of the items and rarities, then the
+-- drawing, then the window with the list. So an error in a line costs what stands behind it, and never an amount.
 
 local _, ns = ...
 local sizes = ns.sizes
@@ -849,13 +849,13 @@ ns.whenSaved(function()
 end)
 
 -- A damaged session counts as none instead of raising an error. Asks only for what the counting needs: a session goes
--- on without the rest, and ns.reopenLines and ns.reopenSession see to what is damaged in that.
+-- on without the rest, and ns.reopenLines, ns.reopenSums and ns.reopenSession see to what is damaged in that.
 local function isUsable(saved)
   if type(saved) ~= "table" or type(saved.waiting) ~= "table" then return false end
   for link, count in pairs(saved.waiting) do
-    if type(link) ~= "string" or type(count) ~= "number" then return false end
+    if type(link) ~= "string" or not ns.isAmount(count) then return false end
   end
-  return type(saved.activeSeconds) == "number" and type(saved.coins) == "number" and type(saved.items) == "number"
+  return ns.isAmount(saved.activeSeconds) and ns.isAmount(saved.coins) and ns.isAmount(saved.items)
 end
 
 -- Returns whether there is a session that reopenLines has to go over.
@@ -873,11 +873,13 @@ local function openSaved(isLogin, isReload)
   return session ~= nil
 end
 
--- The lines of the saved session, and only then the prices that have arrived meanwhile, because the lines have to be
--- as they were saved. Comes after the window and the events, so that an error in a line costs neither of them, nor what
--- is looted from now on. An item that is not counted here goes on waiting.
+-- The lines of the saved session, then the sums of its items, which may need the lines, and only then the prices that
+-- have arrived meanwhile, because the lines have to be as they were saved. Comes after the window and the events, so
+-- that an error in a line costs neither of them, nor what is looted from now on. An item that is not counted here goes
+-- on waiting.
 local function reopenLines()
   ns.reopenLines(session)
+  ns.reopenSums(session)
   -- Not countWaiting: the window is open already, and nothing may light up.
   ns.countWaiting(session, getVendorPrice, getSecondPrice)
   listen()

@@ -66,7 +66,7 @@ end
 local function newSession(fields)
   local session = {
     activeSeconds = 1800, coins = 15000, items = 0, waiting = {}, isIncomplete = false, startedAt = 1797854400,
-    zone = "Duskwood", lines = {},
+    zone = "Duskwood", lines = {}, itemSums = {}, raritySums = {},
   }
   for name, value in pairs(fields or {}) do session[name] = value end
   return session

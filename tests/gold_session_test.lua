@@ -2,13 +2,17 @@
 -- Loads GoldSession.lua with Sessions.lua, the way the game does, and checks gold per hour, the waiting list, the lines
 -- and the second value of a session, what the history keeps of it, the shares in the bar, and the reading of loot
 -- messages. For the second value it also loads TSM.lua, with a stand-in for the addon TradeSkillMaster. Which looted
--- items get such a price is decided in Tracker.lua and checked in tests/tracker_test.lua.
+-- items get such a price is decided in Tracker.lua and checked in tests/tracker_test.lua. What each item and each
+-- rarity has brought comes from GoldShares.lua and is checked in tests/gold_shares_test.lua, here only in the random
+-- sessions.
 
 local standIns = dofile("tests/own_frames.lua")
 standIns.add("session_frames", "tsm_frames", "gold_frames")
 
 local ns = {}
-for _, file in ipairs({ "Shared/Sessions.lua", "GoldSession.lua" }) do assert(loadfile(file))("GoldStacks", ns) end
+for _, file in ipairs({ "Shared/Sessions.lua", "GoldSession.lua", "GoldShares.lua" }) do
+  assert(loadfile(file))("GoldStacks", ns)
+end
 
 local MINUTE, HOUR = 60, 3600
 local SILVER, GOLD = 100, 10000
@@ -289,6 +293,9 @@ do
       local name = ("as before, %s and %s in %s seconds, case %d"):format(coins, items, seconds, number)
       local entry, reason = ns.toEntry(session, START + seconds, FINISHED_AT, "Anna", onlyCoins, isOn)
       expectEqual(name .. ", reason", reason, nil)
+      expectEqual(name .. ", coins", entry.coins, coins)
+      expectEqual(name .. ", the sums of the rarities", entry.raritySums, session.raritySums)
+      entry.coins, entry.raritySums = nil, nil -- new since then
       entry.zones = standIns.listZones(entry.zones)
       expectEqual(name, standIns.listFields(entry), standIns.listFields(expected))
       count = count + 1
@@ -366,11 +373,12 @@ do -- The zones of an entry, and its fields
   expectEqual("the zone of an entry", entry.zone, "Wailing Caverns")
   expectEqual("the zones of an entry", standIns.listZones(entry.zones), "Wailing Caverns party 1320, The Barrens 480")
 
-  local FIELDS = "character Anna, copper 500000, isIncomplete false, seconds 600, startedAt 1700000000"
+  local FIELDS = "character Anna, coins 500000, copper 500000, isIncomplete false, raritySums {}, seconds 600, "
+    .. "startedAt 1700000000"
   for zone, fields in pairs({ ["The Barrens"] = FIELDS .. ", zone The Barrens, zones {}", [false] = FIELDS }) do
     session = ns.startSession(START, STARTED_AT, zone or nil)
     session.coins = 50 * GOLD
-    expectEqual("fields of an entry", (standIns.listFields(toEntry(session, 600)):gsub("table: .*", "{}")), fields)
+    expectEqual("fields of an entry", (standIns.listFields(toEntry(session, 600)):gsub("table: [^,]+", "{}")), fields)
   end
 
   session = ns.startSession(START, STARTED_AT, "Stratholme", "party")
@@ -737,7 +745,8 @@ do
   local fields = standIns.listFields(entry)
   ns.moveLines(entry, session)
   expectEqual("lines of an entry", table.concat(entry.lines, "\n"), table.concat(LINES, "\n"))
-  entry.lines = nil
+  expectEqual("the sums of the items of an entry", entry.itemSums, session.itemSums)
+  entry.lines, entry.itemSums = nil, nil
   expectEqual("everything else of an entry with lines", standIns.listFields(entry), fields)
 
   session.isCut = true
@@ -1245,6 +1254,7 @@ local function play(name, damage, market)
   local now, seconds, reopened = START, 0, 0
   local coins, items, secondItems = 0, 0, 0 -- added up here from what is sent
   local owed, prices, sent = {}, {}, {}
+  local itemSums, raritySums = {}, {} -- [number of the item] and [quality], added up in the same way
   local hasSecond, hasMissed = false, false -- whether an item was counted while the second value was on, and while off
   local session = ns.startSession(now, STARTED_AT, "Westfall")
 
@@ -1270,17 +1280,48 @@ local function play(name, damage, market)
     for link, waiting in pairs(owed) do
       if prices[link] then
         local number = getNumber(link)
-        local second = getSecond(number)
+        local second, quality = getSecond(number), getKind(number)
+        local sum = itemSums[number] or { vendor = 0, more = 0, count = 0 }
+        itemSums[number] = sum
         for _, item in ipairs(waiting) do
           local copper = getValue(number) * item.count
           items = items + copper
           secondItems = secondItems + (second and second * item.count or copper)
+          raritySums[quality] = (raritySums[quality] or 0) + copper
+          sum.vendor, sum.count = sum.vendor + copper, sum.count + item.count
+          sum.more = sum.more + (second and second * item.count - copper or 0)
           sent[item.place] = ("%d %d %s %d %s"):format(item.time, copper, second and second * item.count or "-",
             item.count, item.part)
         end
         owed[link], hasSecond, hasMissed = nil, hasSecond or isOn, hasMissed or not isOn
       end
     end
+  end
+
+  -- Whether rarities and items have all that was counted, and the lines too as long as none is missing
+  local function checkSums(at)
+    local known = 0
+    for quality, copper in pairs(raritySums) do
+      expectEqual(at .. ", quality " .. quality, session.raritySums[quality], copper)
+      known = known + copper
+    end
+    expectEqual(at .. ", all qualities", known, session.items)
+
+    local read
+    if not damage and not session.isCut then
+      read = ns.readLoot({ copper = coins + items, lines = session.lines })
+      assert(read, at .. ": the lines are not complete")
+      expectEqual(at .. ", coins and items by the lines", read.coins .. " " .. read.items, coins .. " " .. items)
+    end
+    local kinds = 0
+    for number, sum in pairs(itemSums) do
+      kinds = kinds + 1
+      local item, text = "item:" .. number, (" %.0f %.0f %d"):format(sum.vendor, sum.more, sum.count)
+      expectEqual(at .. ", item " .. number, session.itemSums[item], getKind(number) .. text)
+      if read then expectEqual(at .. ", by the lines, item " .. number, read.itemSums[item], "?" .. text) end
+    end
+    for _ in pairs(session.itemSums) do kinds = kinds - 1 end
+    expectEqual(at .. ", how many more kinds of items there are", kinds, 0)
   end
 
   for index, action in ipairs(actions) do
@@ -1316,6 +1357,7 @@ local function play(name, damage, market)
       now = now % 1000 + 5
       ns.reopenSession(session, now, action.kind == "reload")
       ns.reopenLines(session)
+      ns.reopenSums(session)
       count()
       ns.resumeSession(session, now)
     end
@@ -1325,6 +1367,7 @@ local function play(name, damage, market)
     expectEqual(at .. ", more by the second price", session.secondMore, hasSecond and secondItems - items or nil)
     expectEqual(at .. ", seconds", ns.getSeconds(session, now), seconds)
     assert(#session.lines <= 1000, at .. ": more than 1,000 lines")
+    checkSums(at)
   end
 
   expectEqual(name .. ", whether some had no second price", session.secondMissed or false, hasMissed)

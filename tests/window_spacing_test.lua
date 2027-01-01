@@ -11,7 +11,7 @@ standIns.add("session_frames", "tsm_frames", "gold_frames")
 local strict = standIns.strict
 local toc = standIns.readToc()
 local spacing = dofile("tests/spacing.lua")
-local findAll, measure = spacing.findAll, spacing.measure
+local findAll, findWords, measure = spacing.findAll, spacing.findWords, spacing.measure
 
 -- The game with the addon in one language. Returns {
 --   created: every object of the addon
@@ -311,16 +311,6 @@ local FIRST_MINUTE_PLACES = { "41", "49" }
 local function expectNear(name, actual, expected)
   assert(math.abs(actual - expected) < 0.01, ("%s, %s: %.3f instead of %.3f"):format(name, spacing.getCaseName(),
     actual, expected))
-end
-
--- Returns how far the middles of the words and of what stands below them are from the upper edge of their window, nil
--- for the second without one.
-local function findWords(window)
-  local words = window.words
-  local function findMiddle(object)
-    return object:IsVisible() and window:GetTop() - (object:GetTop() + object:GetBottom()) / 2 or nil
-  end
-  return findMiddle(words.first), findMiddle(words.sentence) or findMiddle(words.amount)
 end
 
 -- The words alone, without anything beside them: both lines together in the middle between two edges, each of them in

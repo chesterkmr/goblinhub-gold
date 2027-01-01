@@ -262,7 +262,7 @@ end
 local function layOut()
   local names = { COINS, ITEMS, TOTAL }
   local notes = {
-    ns.START_SAVES, ns.LAST_SAVED, ns.AFTER_RESET.nothing, ns.FIRST_MINUTE, INCOMPLETE, GROUP_SHARE,
+    ns.START_SAVES, ns.LAST_SAVED, ns.NOTHING_TO_SAVE, ns.FIRST_MINUTE, INCOMPLETE, GROUP_SHARE,
   }
   local plainRows = { totalRow }
   if showsSecond then
@@ -337,15 +337,14 @@ local function getNotes(now)
   return notes
 end
 
--- Returns the words that stand in the place of the number while there is none, as ns.drawWords takes them.
+local function formatRate(entry)
+  return GetMoneyString(ns.getRate(entry.copper, entry.seconds), true)
+end
+
+-- Returns the words that stand in the place of the number while there is none, as ns.drawWords takes them. Asked anew
+-- at each drawing, because colorblind mode changes the signs of an amount.
 local function getWords()
-  if session then return IN_FIRST_MINUTE end
-  local ended = tracker.ended
-  if not ended then return WITHOUT_SESSION end
-  local entry = ended.entry
-  if not entry then return { words = ns.NOT_SAVED, line = ended.why } end
-  -- As the history works it out. Written anew each time, because colorblind mode changes the signs.
-  return { words = ns.SESSION_SAVED, sum = GetMoneyString(ns.getRate(entry.copper, entry.seconds), true) }
+  return session and IN_FIRST_MINUTE or ns.getEndWords(tracker, formatRate) or WITHOUT_SESSION
 end
 
 -- Returns what is missing in the items, nil for nothing.
@@ -658,8 +657,9 @@ end
 -- Another dungeon: ends the session as Reset does and begins a new one there. name, kind: from ns.getZone
 -- isClick: true if the player has clicked "Start" in a paused session, left out at the door
 local function split(now, name, kind, isClick)
-  local entry, reason, finished = finish(now, ns.startSession(now, GetServerTime(), name, kind))
-  lastNote = entry and ns.LAST_SAVED or ns.AFTER_RESET[reason]
+  local entry, _, finished = finish(now, ns.startSession(now, GetServerTime(), name, kind))
+  -- No other reason: with less than a minute no place ends a session.
+  lastNote = entry and ns.LAST_SAVED or ns.NOTHING_TO_SAVE
   if isClick then
     PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
   end

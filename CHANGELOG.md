@@ -1,10 +1,30 @@
 # Changelog
 
+## v0.3.0-alpha
+
+The bar in the gold tracker now shows each rarity in its own color. Until now everything but your coins was one gray piece, so it looked as if only gray items counted. Your amounts were right all along.
+
+- Point at a color for a list of its items, the most valuable first, with how many you got and what they're worth at a vendor. The mouse wheel scrolls it.
+- The bar goes by vendor price, even while auction prices are on, so an item without a vendor price adds nothing to it.
+- Click a session in the history to see it in the tracker again, with its amounts and its bar. You can only look at it, and your current session goes on meanwhile. "Back" or a second click on the saved session takes you back.
+- A click in the history no longer opens the loot list. Click the session first, then the small button in front of "Total".
+- Only your last 100 sessions keep the items behind their colors, all characters together. Older ones keep the colors. Loot lists are still kept for the last 20.
+- Sessions from before this version have a bar only as long as they keep their complete loot list, which they lose one by one as you save new ones. All others show only their total.
+- A striped piece is loot from before the update whose rarity isn't known.
+
+**Restart the game after the update, because `/reload` isn't enough.** Until you do, the tracker can be missing, and then nothing you loot is counted.
+
+Your sessions and settings from v0.2.0-alpha are kept. If your version is older, do the steps under v0.2.0-alpha first, or you start without them.
+
+[How to install](https://github.com/chesterkmr/goldstacks#install), and where to [report a problem](https://github.com/chesterkmr/goldstacks#report-a-problem).
+
+Auction prices: Pricing data from TradeSkillMaster (https://tradeskillmaster.com). GoldStacks is neither from TradeSkillMaster nor endorsed by it.
+
 ## v0.2.0-alpha
 
 **This version starts without your sessions, history and settings.** The folder of the addon was called `GoblinHubGold` and is now called `GoldStacks`, and the game saves by the name of the folder. Nothing you've saved is deleted, and you can copy it over by hand.
 
-If you've never had an older version of this addon, none of this is for you. Just [install GoldStacks](https://github.com/chesterkmr/goldstacks#install).
+If you've never had an older version of this addon, none of this is for you. Just install GoldStacks.
 
 - Delete the folder `GoblinHubGold` from `World of Warcraft/_forever_/Interface/AddOns`. Otherwise two gold trackers run and both count your loot. Your sessions are saved elsewhere, so this doesn't delete them.
 - `/goblingold` is gone. Use `/goldstacks`, also in your macros.
@@ -25,6 +45,6 @@ The old files stay as they are, so the steps also work later, or a second time i
 
 Restart the game after installing GoldStacks, even if you don't copy anything. `/reload` isn't enough.
 
-If something goes wrong, [report a problem](https://github.com/chesterkmr/goldstacks#report-a-problem).
+If something goes wrong, report a problem.
 
 Auction prices: Pricing data from TradeSkillMaster (https://tradeskillmaster.com). GoldStacks is neither from TradeSkillMaster nor endorsed by it.

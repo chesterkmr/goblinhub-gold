@@ -1,5 +1,5 @@
 ## Interface: 16001
-## Title: GoblinHub Gold
+## Title: GoldStacks
 ## Notes: Your gold per hour, a list of your loot, and a history of your sessions.
 ## Author: chesterkmr
 ## Version: @project-version@

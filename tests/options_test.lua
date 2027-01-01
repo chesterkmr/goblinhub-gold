@@ -253,6 +253,14 @@ local function newGame(saved, arrival, texts, state)
   function Own:IsMouseOver() return self == pointed end
   game.pointer = standIns.newPointer(created, edgesOf, game.pointAt) -- by its place, where nothing overlaps
   function game.type(text) slashCommands.GOBLINHUBGOLD(text) end
+  -- Every command of the addon, as the client looks for them: it counts from 1 on and stops where one is missing.
+  function game.readCommands()
+    local commands = {}
+    while globals["SLASH_GOBLINHUBGOLD" .. #commands + 1] do
+      table.insert(commands, globals["SLASH_GOBLINHUBGOLD" .. #commands + 1])
+    end
+    return table.concat(commands, ", ")
+  end
   -- What the sounds since the last call were
   function game.takeSounds()
     local sounds = table.concat(game.sounds, " ")
@@ -491,20 +499,20 @@ local function openPage(...)
 end
 
 local AT_FIRST = "Same as the game >, gray" -- as game.read() says it
-local IN_A_FIGHT = "GoblinHub Gold: You can't do that while in combat"
+local IN_A_FIGHT = "GoldStacks: You can't do that while in combat"
 
 -- The places, written out by hand and never read from the addon. A row looks as on the game's own pages.
 
 do
   local game = openPage()
   local page = game.options.page
-  expectEqual("name of the page", game.options.name, "GoblinHub Gold")
+  expectEqual("name of the page", game.options.name, "GoldStacks")
   expectEqual("a page below it", game.options.rowPage or game.options.gatheringPage, nil)
   expectEqual("the page at first", game.read(), AT_FIRST)
   expectEqual("size of the page", page:GetWidth() .. " " .. page:GetHeight(), "665 601")
-  local title = game.textIn("GoblinHub Gold")
+  local title = game.textIn("GoldStacks")
   expectEqual("font of the name", title.font, "GameFontHighlightHuge")
-  expectEqual("place of the name", game.measure(title), ("7 22 %g 20"):format(#"GoblinHub Gold" * 20 * LETTER_WIDTH))
+  expectEqual("place of the name", game.measure(title), ("7 22 %g 20"):format(#"GoldStacks" * 20 * LETTER_WIDTH))
   expectEqual("Defaults of the page", game.measure(game.button("Defaults")), "533 16 96 22")
   for _, object in ipairs(game.created) do
     if object.parent == page then
@@ -1703,6 +1711,8 @@ do -- Reset Position, confirmed, with all windows dragged and open. The button a
 end
 
 -- The ways to the page
+
+expectEqual("the commands", newGame().readCommands(), "/goldstacks, /goblingold")
 
 for name, go in pairs({
   ["By command"] = function(game) game.type("options") end,

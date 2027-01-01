@@ -27,7 +27,7 @@ local FONT_HEIGHTS = {
 
 local FIRST_MINUTE, INCOMPLETE = "Your rate shows after one minute.", "Some loot could not be counted."
 local LAST_SAVED = "Your last session was saved."
-local SAVED_LINE = "GoblinHub Gold: Your session was saved to the history. A new one started in %s." -- in the chat
+local SAVED_LINE = "GoldStacks: Your session was saved to the history. A new one started in %s." -- in the chat
 local SECOND_MISSED = "Auction prices were off for some loot."
 local GROUP_SHARE = "Coins include your group share."
 local NOTHING_TO_SAVE = "Not saved: nothing was counted." -- at the door of another dungeon
@@ -3745,7 +3745,7 @@ end
 
 -- "Chat line about a paused session out of sight". Each case: how the window was left, what happens in the first
 -- second, and whether the line comes.
-local PAUSED_LINE = "GoblinHub Gold: Your session is paused. Type /goblingold to open it."
+local PAUSED_LINE = "GoldStacks: Your session is paused. Type /goldstacks to open it."
 for name, case in pairs({
   ["closed"] = { false, nil, true }, ["open"] = { true, nil, false },
   ["opened before the line"] = { false, function(game) game.type("") end, false },
@@ -3818,7 +3818,7 @@ end
 
 -- text: the lines about the session, of which the first one begins behind the name. isOpen: whether the window is open
 local function entryOf(text, isOpen)
-  return ("ANCHOR_LEFT GoblinHub Gold\n\nGold per Hour: %s\n\n<Click to %s the gold tracker> (green)\n"
+  return ("ANCHOR_LEFT GoldStacks\n\nGold per Hour: %s\n\n<Click to %s the gold tracker> (green)\n"
     .. "<Right-click for the options> (green)"):format(text, isOpen and "hide" or "show")
 end
 -- The button on the rim of the map says the same and one line more. The map is in the upper right corner of the screen,
@@ -4025,7 +4025,7 @@ for _, isInFight in ipairs({ false, true }) do
     game.clickMinimapButton("RightButton")
     expectEqual("the options after a right-click at the minimap" .. at, game.options.isOpen(), not isInFight)
     expectEqual("chat after a right-click at the minimap" .. at, table.concat(game.chat, "\n"),
-      isInFight and "GoblinHub Gold: You can't do that while in combat" or "")
+      isInFight and "GoldStacks: You can't do that while in combat" or "")
     expectEqual("open after a right-click at the minimap" .. at, game.isOpen(), true)
   end
 end

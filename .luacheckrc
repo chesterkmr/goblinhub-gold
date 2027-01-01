@@ -9,6 +9,7 @@ globals = {
   "GoblinHubGoldMinimapEnter",
   "GoblinHubGoldMinimapLeave",
   "SLASH_GOBLINHUBGOLD1",
+  "SLASH_GOBLINHUBGOLD2",
   "SlashCmdList",
   "StaticPopupDialogs",
 }

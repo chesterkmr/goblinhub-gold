@@ -39,11 +39,15 @@ local COINS = "Coins"
 local INCOMPLETE = "Some loot could not be counted."
 local ONLY_COINS = "Not counted in this language"
 local GROUP_SHARE = "Coins include your group share."
+-- In the place of the number, as ns.drawWords takes them
+local IN_FIRST_MINUTE = { words = ns.FIRST_MINUTE_WORDS }
+local WITHOUT_SESSION = { words = ns.NO_SESSION, line = "Start one to count your gold." }
 
 local reader = ns.createReader(_G) -- the client keeps its texts there under their names
 
 -- Returns the line for the second value below the number, with its parts in the fields name and sum. It goes into the
--- field secondLine of its window. There ns.layOutTop places it for a window with a session, as long as it is shown.
+-- field secondLine of its window. There ns.layOutTop places it for a window with a session, as long as the field
+-- hasSecondLine gives it room.
 function ns.createSecondLine(window)
   local line = CreateFrame("Frame", nil, window.content)
   line:SetFrameLevel(line:GetFrameLevel() + 1) -- above the strip that shows while the player points at it
@@ -67,6 +71,7 @@ function ns.fillSecondLine(line, text)
 end
 
 local tracker = ns.createSessionWindow("GoblinHubGoldTracker", TITLE)
+tracker.barRests = true -- without a session there is nothing that the bar could show
 local number, barBox, note = tracker.number, tracker.barBox, tracker.note
 local mainButton, resetButton = tracker.mainButton, tracker.resetButton
 local secondLine = ns.createSecondLine(tracker)
@@ -77,7 +82,7 @@ local function hangOnTracker(frame) return ns.hangTooltip(frame, tracker) end --
 local function createPart(name, icon, color, level)
   local part = { row = ns.createRow(tracker, name), bar = ns.createBar(barBox, level), color = color }
   part.row.icon:SetTexture(icon)
-  part.row.border:SetVertexColor(color.r, color.g, color.b)
+  ns.colorBorder(part.row, color)
   part.bar:SetPoint("RIGHT", barBox, "RIGHT", -sizes.BAR_INSET, 0)
   part.flash = ns.createFade(ns.createStripFrame(part.row), sizes.STRIP_ALPHA) -- for when the amount grows
   return part
@@ -202,7 +207,8 @@ local session
 -- which of them it does not show yet.
 local lineCount = 0
 
--- Whether line and row of the second value are there. Only measureAndDraw changes it, because they need room.
+-- Whether there is room for line and row of the second value. Only measureAndDraw changes it. The row is always there
+-- then, the line only below a number.
 local showsSecond = false
 local measureInPlace -- from ns.connectWindow, for when they come or go
 
@@ -211,7 +217,7 @@ function ns.getGoldSession()
   return session, lineCount
 end
 
--- Returns coins, items, Total and the second value of the session, nil for each that is "--".
+-- Returns coins, items, Total and the second value of the session, nil for each that is "--", and nothing without one.
 local function getAmounts()
   if not session then return end
   local coinsAmount, itemsAmount = session.coins, session.items
@@ -243,8 +249,7 @@ end
 local function layOut()
   local names = { COINS, ITEMS, TOTAL }
   local notes = {
-    ns.START_SAVES, ns.LAST_SAVED, ns.FIRST_MINUTE, INCOMPLETE, GROUP_SHARE,
-    ns.AFTER_RESET.saved, ns.AFTER_RESET.tooShort, ns.AFTER_RESET.nothing,
+    ns.START_SAVES, ns.LAST_SAVED, ns.AFTER_RESET.nothing, ns.FIRST_MINUTE, INCOMPLETE, GROUP_SHARE,
   }
   local plainRows = { totalRow }
   if showsSecond then
@@ -252,8 +257,7 @@ local function layOut()
     table.insert(notes, ns.SECOND_MISSED)
     table.insert(plainRows, secondRow)
   end
-  secondLine:SetShown(showsSecond)
-  lineArea:SetShown(showsSecond)
+  tracker.hasSecondLine = showsSecond
   secondRow:SetShown(showsSecond)
 
   ns.fitTexts(tracker)
@@ -289,9 +293,9 @@ end
 
 -- Drawing
 
--- The note about what became of the last session, nil once the player presses Start. In no saved table, so it is gone
--- after a reload.
-local afterReset
+-- What Reset has left behind: { entry = that of the history } or { why = the reason why nothing was saved }, nil once
+-- the player presses Start. In no saved table, so it is gone after a reload.
+local ended
 -- The note about what became of the last session, if this one has begun in another dungeon. In no saved table either.
 local lastNote
 
@@ -322,6 +326,16 @@ local function getNotes(now)
   return notes
 end
 
+-- Returns the words that stand in the place of the number while there is none, as ns.drawWords takes them.
+local function getWords()
+  if session then return IN_FIRST_MINUTE end
+  if not ended then return WITHOUT_SESSION end
+  local entry = ended.entry
+  if not entry then return { words = ns.NOT_SAVED, line = ended.why } end
+  -- As the history works it out. Written anew each time, because colorblind mode changes the signs.
+  return { words = ns.SESSION_SAVED, sum = GetMoneyString(ns.getRate(entry.copper, entry.seconds), true) }
+end
+
 -- Returns what is missing in the items, nil for nothing.
 local function getItemsNote(isLoading)
   return reader.onlyCoins and ONLY_COINS or isLoading and RETRIEVING_ITEM_INFO or nil
@@ -341,11 +355,16 @@ local function drawAmounts(now)
     end
   end
   local perHour = session and ns.getPerHour(session, now)
-  ns.fitNumber(tracker, perHour and GetMoneyString(perHour, true) or ns.NO_VALUE, tracker.numberRoom)
+  ns.drawNumber(tracker, perHour and GetMoneyString(perHour, true), getWords())
   local coinsAmount, itemsAmount, total, second = getAmounts()
-  ns.setAmount(coins.row, coinsAmount)
-  ns.setAmount(items.row, itemsAmount)
-  ns.setAmount(totalRow, total)
+  if session then -- without one the rows rest, see draw
+    ns.setAmount(coins.row, coinsAmount)
+    ns.setAmount(items.row, itemsAmount)
+    ns.setAmount(totalRow, total)
+    for _, text in ipairs(dimmedWhileLoading) do
+      text:SetAlpha(showsLoading and sizes.LOADING_ALPHA or 1)
+    end
+  end
 
   local shares = ns.getShares({ coinsAmount or 0, itemsAmount or 0 })
   coins.bar:SetValue(shares[1], Enum.StatusBarInterpolation.ExponentialEaseOut)
@@ -353,19 +372,21 @@ local function drawAmounts(now)
   items.bar:SetValue(shares[1] + shares[2], Enum.StatusBarInterpolation.ExponentialEaseOut)
   coins.bar.edge:SetShown(shares[1] > 0 and shares[2] > 0)
 
-  for _, text in ipairs(dimmedWhileLoading) do
-    text:SetAlpha(showsLoading and sizes.LOADING_ALPHA or 1)
-  end
-  itemsNote:SetText(getItemsNote(showsLoading) or SELL_PRICE)
-  local noteText = afterReset
-  if session then
-    noteText = getNotes(now)[1]
-  end
-  note:SetText(noteText or "")
+  local itemsText = getItemsNote(showsLoading)
+  itemsNote:SetText(itemsText or SELL_PRICE)
+  local color = (session or itemsText) and HIGHLIGHT_FONT_COLOR or GRAY_FONT_COLOR
+  itemsNote:SetTextColor(color.r, color.g, color.b)
+  note:SetText(session and getNotes(now)[1] or "")
 
-  if showsSecond then
+  -- Each of the two only once in a drawing, with what holds at its end, or strip and tooltip of the line would blink.
+  local hasLine = showsSecond and perHour ~= nil
+  secondLine:SetShown(hasLine)
+  lineArea:SetShown(hasLine)
+  if hasLine then
     local secondPerHour = getSecondPerHour(now)
     ns.fillSecondLine(secondLine, secondPerHour and GetMoneyString(secondPerHour, true) or ns.NO_VALUE)
+  end
+  if showsSecond and session then
     ns.setAmount(secondRow, second)
   end
 end
@@ -397,11 +418,17 @@ local function draw()
   local isPaused = ns.drawSession(tracker, session, drawTime, startsNew, savesFirst and ns.START_SAVES or nil)
   pausedText:SetShown(isPaused)
 
+  for _, row in ipairs({ coins.row, items.row, totalRow, secondRow }) do
+    ns.restRow(row, not session)
+    if not session then
+      ns.clearRow(row)
+    end
+  end
+
   shownTens, showsLoading = nil, false
   if session then
     drawTime()
   else
-    ns.drawClock(tracker)
     drawAmounts()
   end
 
@@ -618,7 +645,7 @@ end
 -- isClick: true if the player has clicked "Start" in a paused session, left out at the door
 local function split(now, name, kind, isClick)
   local entry, reason, finished = finish(now, ns.startSession(now, GetServerTime(), name, kind))
-  afterReset, lastNote = nil, entry and ns.LAST_SAVED or ns.AFTER_RESET[reason]
+  ended, lastNote = nil, entry and ns.LAST_SAVED or ns.AFTER_RESET[reason]
   if isClick then
     PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
   end
@@ -663,7 +690,7 @@ local function startOrPause()
   if not session then
     session = ns.startSession(now, GetServerTime(), ns.getZone())
     GoblinHubGoldCharacterDB.session = session
-    afterReset, lastNote = nil, nil
+    ended, lastNote = nil, nil
   elseif session.runningSince then
     ns.pauseSession(session, now)
   else
@@ -686,10 +713,11 @@ tracker.playButton:SetScript("OnClick", startOrPause)
 
 resetButton:SetScript("OnClick", function()
   local entry, reason, finished = finish(GetTime())
-  afterReset = ns.AFTER_RESET[entry and "saved" or reason]
+  ended = { entry = entry, why = ns.WHY_NOT_SAVED[reason] }
   PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
   listen()
   draw()
+  ns.playWords(tracker)
   completeEntry(entry, finished)
   ns.followReset(entry)
 end)
@@ -708,15 +736,16 @@ local function addMoney(name, copper, isTitle)
   ns.addAmount(name, copper and GetMoneyString(copper, true) or ns.NO_VALUE, isTitle)
 end
 
+-- Without a session the words in the window say everything. Only what the player has to know before Start is missing
+-- there, which the large form has below Items.
+local function hasDetails()
+  return session ~= nil or reader.onlyCoins
+end
+
 local function writeDetails()
   if not session then
-    GameTooltip_SetTitle(GameTooltip, ns.NO_SESSION)
-    if afterReset then
-      GameTooltip_AddHighlightLine(GameTooltip, afterReset)
-    end
-    if reader.onlyCoins then -- so that the player knows it before Start, as in the large form
-      GameTooltip_AddHighlightLine(GameTooltip, ONLY_COINS)
-    end
+    GameTooltip_SetTitle(GameTooltip, getWords().words)
+    GameTooltip_AddHighlightLine(GameTooltip, ONLY_COINS)
     return
   end
 
@@ -746,7 +775,7 @@ local function measureAndDraw()
   end
 end
 
-ns.toggleTracker, measureInPlace = ns.connectWindow(tracker, measureAndDraw, writeDetails)
+ns.toggleTracker, measureInPlace = ns.connectWindow(tracker, measureAndDraw, writeDetails, hasDetails)
 CVarCallbackRegistry:RegisterCallback("colorblindMode", measureAndDraw, tracker)
 
 -- For the line in the chat after a login, and for the button and the entry at the minimap. Never goes by what was drawn
@@ -757,7 +786,7 @@ function ns.getGoldStatus()
     local now = GetTime()
     local perHour = ns.getPerHour(session, now)
     status.isPaused = session.runningSince == nil
-    status.number = perHour and GetMoneyString(perHour, true)
+    status.number = perHour and GetMoneyString(perHour, true) or ns.FIRST_MINUTE_WORDS
     status.seconds = ns.getSeconds(session, now)
     status.notes = { getItemsNote(next(session.waiting) ~= nil) } -- empty for nil
     if session.isIncomplete then

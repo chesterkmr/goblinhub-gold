@@ -420,6 +420,7 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
   end
   -- The note line of the tracker
   function game.note() return tracker.note.text end
+  function game.told() return standIns.readWords(tracker) end -- in the place of its number
 
   -- The zones of the rows that light up
   function game.flashes()
@@ -791,17 +792,18 @@ do
   expectEqual("the fifth session, zones", game.zones(), "Duskwood, Westfall, Westfall, Westfall, Westfall")
   expectEqual("the fifth session lights up", game.flashes(), "Duskwood")
   expectEqual("the fifth session, size", game.size(), SIZE)
-  expectEqual("the fifth session, tracker", game.note(), "Saved to the history.")
+  expectEqual("the fifth session, tracker", game.told() .. game.note(), "Session saved / 3g per hour")
   game.askToDelete(1)
   game.box.press("Delete")
   expectEqual("back to four, what is left out", game.leftOut(), LEFT_OUT)
   expectEqual("back to four, size", game.size(), SIZE)
-  expectEqual("deleted right after Reset, tracker", game.note(), "Saved to the history.")
+  expectEqual("deleted right after Reset, tracker", game.told() .. game.note(), "Session saved / 3g per hour")
   game.press("History")
   game.press("History")
-  expectEqual("deleted and opened again, tracker", game.note(), "Saved to the history.")
+  expectEqual("deleted and opened again, tracker", game.told() .. game.note(), "Session saved / 3g per hour")
   game.press("Start")
-  expectEqual("the next Start, tracker", game.note(), "Shown after one minute.")
+  expectEqual("the next Start, tracker", game.told() .. " | " .. game.note(),
+    "First minute | Your rate shows after one minute.")
   expectEqual("the next Start, what is left out", game.leftOut(), LEFT_OUT)
 end
 
@@ -952,7 +954,7 @@ do
   game.press("Reset")
   expectRows("not worth saving", game, 1)
   expectEqual("nothing lights up", game.flashes(), "")
-  expectEqual("not worth saving, tracker", game.note(), "Not saved: under one minute.")
+  expectEqual("not worth saving, tracker", game.told() .. game.note(), "Not saved / It was under one minute.")
 end
 
 do
@@ -2296,7 +2298,7 @@ for _, isFirst in ipairs({ true, false }) do -- Reset with the history open
   })
   game.press("Reset")
   local at = isFirst and ", the first session" or ""
-  expectEqual("0 copper at Reset, tracker" .. at, game.note(), "Saved to the history.")
+  expectEqual("0 copper at Reset, tracker" .. at, game.told() .. game.note(), "Session saved / 0c per hour")
   expectEqual("0 copper at Reset, best session" .. at, game.best(), "0c | Duskwood | 12/24/26 00:30:00 Anna")
   expectEqual("0 copper at Reset, rows" .. at, game.rows(), "Duskwood |  | 0c | 12/24/26 00:30:00 Anna | gold 3%"
     .. (isFirst and "" or "\n" .. getZeroRows("gold")))

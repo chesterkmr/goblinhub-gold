@@ -13,8 +13,9 @@ local toc = standIns.readToc()
 
 local SCREEN_WIDTH, SCREEN_HEIGHT = 1600, 900
 local SIZE = "252 254" -- of the window. Like all sizes and texts here it is written out and never read from the addon.
--- At 200% the three buttons are the widest part, with the letters of this test.
-local SIZE_AT_200 = 32 + 324 .. " 352"
+-- At 200% the note of the first minute is the widest part, with the letters of this test: 33 of them, each 10 wide. In
+-- the game it is the three buttons.
+local SIZE_AT_200 = 32 + 330 .. " 352"
 local FIRST_CORNER = "16 577" -- 16 from the left, in the middle: 900 / 2 + 254 / 2
 local LETTER_WIDTH = 0.5 -- of the height of the font
 
@@ -24,16 +25,21 @@ local FONT_HEIGHTS = {
   GameFontHighlightSmall = 10, GameFontDisable = 12, NumberFontNormalRight = 14,
 }
 
-local FIRST_MINUTE, INCOMPLETE = "Shown after one minute.", "Some loot could not be counted."
+local FIRST_MINUTE, INCOMPLETE = "Your rate shows after one minute.", "Some loot could not be counted."
 local LAST_SAVED = "Your last session was saved."
 local SAVED_LINE = "GoblinHub Gold: Your session was saved to the history. A new one started in %s." -- in the chat
 local SECOND_MISSED = "Auction prices were off for some loot."
 local GROUP_SHARE = "Coins include your group share."
-local SAVED, TOO_SHORT = "Saved to the history.", "Not saved: under one minute."
-local NOTHING_COUNTED = "Not saved: nothing was counted."
+local NOTHING_TO_SAVE = "Not saved: nothing was counted." -- at the door of another dungeon
 local LOADING = "Retrieving item information"
 local ONLY_COINS = "Not counted in this language"
-local NOTHING = "-- | -- | -- | -- | --"
+-- Without a session: what stands in the place of the number, as standIns.readWords tells it, then neither time nor
+-- amounts, as game.values tells them, and everything else, as game.words and game.signs do
+local NO_SESSION = "No session / Start one to count your gold."
+local TOO_SHORT, NOTHING_COUNTED = "Not saved / It was under one minute.", "Not saved / Nothing was counted."
+local function savedWith(perHour) return "Session saved / " .. perHour .. " per hour" end
+local NO_AMOUNTS = " |  |  |  | "
+local RESTING_WORDS, RESTING = " | Sell Price | Start", "no Reset, no bar, gray"
 -- What pointing at the prices from TradeSkillMaster says, letter for letter, with the credit as its terms ask for it:
 -- in the large form, and at the end of the tooltip of the small one
 local CREDIT = "Pricing data from TradeSkillMaster (white)\ntradeskillmaster.com (white)"
@@ -136,7 +142,12 @@ local function newGame(saved, now, arrival, texts, prices)
     self.value = value
   end
   function Own:SetToTargetValue() self.motion = nil end
-  function Own:Restart() self.motion = game.amountIn(self.parent.parent) end
+  function Own:Restart()
+    local isOfWords = self.parent == game.GoblinHubGoldTracker.words
+    self.motion = isOfWords and "the words come" or game.amountIn(self.parent.parent)
+  end
+  function Own:SetTextColor(...) self.textColor = table.concat({ ... }, " ") end
+  function Own:SetDesaturated(isDesaturated) self.isDesaturated = isDesaturated end
   function Own:Stop() self.motion = nil end
   function Own:SetStatusBarColor(...) self.barColor = table.concat({ ... }, " ") end
 
@@ -623,6 +634,10 @@ local function newGame(saved, now, arrival, texts, prices)
   -- below the number, "line" for its middle, "row" for that of the row below Total, "row name" or "row copper" in it,
   -- "clock" or "Total". right, down: from the middle of that
   function game.moveTo(what, right, down)
+    if what == "room of the line" then -- also while the line is not there
+      local _, _, top, bottom = edgesOf(secondLine)
+      return pointer.move(window, right, (window:GetTop() + window:GetBottom() - top - bottom) / 2)
+    end
     pointer.move(({ word = secondLine.name, sum = secondLine.sum, line = secondLine, row = secondRow, clock = clock,
       ["row name"] = secondRow.name, ["row copper"] = secondRow.copper, Total = total.name })[what], right, down)
   end
@@ -665,21 +680,24 @@ local function newGame(saved, now, arrival, texts, prices)
     return table.concat(parts, " ")
   end
 
-  -- What the window shows of the second value: the sum in its line, and in the large form also that in its row. "none"
-  -- if there is nothing of it.
+  -- What the window shows of the second value: the sum in its line, which is there only below a number, and in the
+  -- large form also that in its row. "none" if there is nothing of it.
   function game.shown()
-    if not secondLine:IsVisible() then
-      assert(not secondRow:IsVisible(), "the row of the second value without its line")
-      return "none"
+    local isOn = secondRow:IsShown()
+    expectEqual("the line only below a number", secondLine:IsVisible(), isOn and window.number:IsVisible())
+    if not isOn then return "none" end
+    local lineText = ""
+    if secondLine:IsVisible() then
+      expectEqual("the word in the line", secondLine.name.text, "Auction")
+      expectEqual("alpha of the line", secondLine.sum.alpha, window.number.alpha)
+      lineText = secondLine.sum.text
     end
-    expectEqual("the word in the line", secondLine.name.text, "Auction")
-    expectEqual("alpha of the line", secondLine.sum.alpha, window.number.alpha)
     expectEqual("the row in the large form only", secondRow:IsVisible(), window.body:IsVisible())
-    if not secondRow:IsVisible() then return secondLine.sum.text end
+    if not secondRow:IsVisible() then return lineText end
     for _, coin in ipairs({ "gold", "silver", "copper" }) do
-      expectEqual("alpha of the row", secondRow[coin].alpha, window.number.alpha)
+      expectEqual("alpha of the row", secondRow[coin].alpha, total[coin].alpha)
     end
-    return secondLine.sum.text .. " | " .. amountOf(secondRow)
+    return lineText .. " | " .. amountOf(secondRow)
   end
   -- The upper edge from that of the window and the height, of the line and of the last two rows
   function game.secondPlaces()
@@ -715,11 +733,15 @@ local function newGame(saved, now, arrival, texts, prices)
 
   function game.isOpen() return window:IsVisible() end
 
-  -- Gold per hour, time, coins, items, Total
+  -- What stands in the place of the number, in both forms, nil while the number is there
+  function game.told() return standIns.readWords(window) end
+
+  -- Gold per hour or the words in its place, time, coins, items, Total
   function game.values()
     assert(game.isOpen(), "the window is closed")
     assert(not window.smallBody:IsVisible(), "parts of the small form in the large one")
-    return table.concat({ window.number.text, clock.text, amountOf(coins), amountOf(items), amountOf(total) }, " | ")
+    return table.concat({ standIns.readWords(window) or window.number.text, clock:IsVisible() and clock.text or "",
+      amountOf(coins), amountOf(items), amountOf(total) }, " | ")
   end
 
   -- The note line, the line under Items, the word on the first button
@@ -744,16 +766,32 @@ local function newGame(saved, now, arrival, texts, prices)
     local colors = bars[1].barColor .. ", " .. bars[2].barColor
     assert(colors == bright or colors == dark, "colors of the bars: " .. colors)
     add(colors == dark, "dark bars")
-    local alpha = window.number.alpha
+    local isResting = coins.name.font == "GoblinHubGoldFontDisable"
+    local alpha = isResting and 0.7 or window.number.alpha
     for _, row in ipairs({ items, total }) do
       for _, coin in ipairs({ "gold", "silver", "copper" }) do
         expectEqual("alpha of the amounts", row[coin].alpha, alpha)
       end
     end
-    expectEqual("alpha of the coins", coins.copper.alpha, nil)
-    assert(alpha == 1 or alpha == 0.65, "alpha of the number")
+    expectEqual("alpha of the coins", coins.copper.alpha, isResting and 0.7 or 1)
+    assert(isResting or alpha == 1 or alpha == 0.65, "alpha of the number")
     add(alpha == 0.65, "dimmed")
     add(buttonWith(globals.RESET).isDisabled, "no Reset")
+    add(not window.barBox:IsVisible(), "no bar")
+    -- Names, icons, their borders and "Sell Price" are all gray or none of them. A name has the color of its font.
+    for _, row in ipairs({ coins, items, total, secondRow }) do
+      expectEqual("the name " .. row.name.text, row.name.font,
+        isResting and "GoblinHubGoldFontDisable" or "GoblinHubGoldFontNormal")
+      expectEqual("a color beside that of the font, " .. row.name.text, row.name.textColor, nil)
+      expectEqual("the icon of " .. row.name.text, tostring(row.icon.isDesaturated) .. " " .. row.icon.tint,
+        isResting and "true 0.5 0.5 0.5" or "false 1 1 1")
+    end
+    expectEqual("the border of the coins", coins.border.tint, isResting and "0.35 0.35 0.35" or "1 0.8 0")
+    expectEqual("the border of the items", items.border.tint, isResting and "0.35 0.35 0.35" or "0.7 0.7 0.7")
+    local itemsNote = smallTextIn(items)
+    expectEqual("the color of the line under Items", itemsNote.textColor,
+      isResting and itemsNote.text == globals.SELL_PRICE and "0.5 0.5 0.5" or "1 1 1")
+    add(isResting, "gray")
     return table.concat(signs, ", ")
   end
 
@@ -768,18 +806,38 @@ local function newGame(saved, now, arrival, texts, prices)
   function game.smallLayout() return standIns.measureSmall(window, edgesOf) end
 
   -- Where the player sees a part of the window, from its left edge: a sum, or any other text, with its left and right
-  -- end and how high its letters are. what: "number", "clock", "paused", or a name and a coin such as "Total gold", or
-  -- "word" or "sum" of the line for the second value
+  -- end and how high its letters are. what: "number", "clock", "paused", or a name and a coin such as "Total gold",
+  -- "word" or "sum" of the line for the second value, or "saved" or "perHour" of the amount after a Reset
   function game.see(what)
     local rows = { Coins = coins, Items = items, Total = total, Auction = secondRow }
     local name, coin = what:match("^(%S+) ?(%S*)$")
     local text = rows[name] and rows[name][coin] or ({ number = window.number, clock = clock,
-      paused = window.pausedWord, word = secondLine.name, sum = secondLine.sum })[what]
+      paused = window.pausedWord, word = secondLine.name, sum = secondLine.sum, saved = window.words.amount.sum,
+      perHour = window.words.amount.perHour })[what]
     local left, right, height = standIns.seeSum(text, edgesOf, getLineHeight)
     return left - window:GetLeft(), right - window:GetLeft(), height
   end
 
   function game.size() return window.width .. " " .. window.height end
+  -- Left, top, width and height of everything that stands in the window in the same place whatever it shows, hidden or
+  -- not, from its upper left corner, and the size of the window in front
+  function game.fixedPlaces()
+    local places = { game.size() }
+    for name, object in pairs({
+      start = window.mainButton, reset = window.resetButton, history = buttonWith("History"), list = listButton,
+      play = window.playButton, X = window.closeButton, arrow = window.sizeButton, divider = window.divider,
+      bar = window.barBox, clock = window.clockBox, coins = coins, items = items, total = total, second = secondRow,
+      ["icon of the coins"] = coins.icon, ["name of the coins"] = coins.name, ["line below Items"] = smallTextIn(items),
+    }) do
+      local left, right, top, bottom = edgesOf(object)
+      if left then -- the row of the second value has no place until it is needed
+        table.insert(places, ("%s %g %g %g %g"):format(name, left - window:GetLeft(), window:GetTop() - top,
+          right - left, top - bottom))
+      end
+    end
+    table.sort(places)
+    return table.concat(places, ", ")
+  end
   -- The left and the upper edge of a window that hangs on one point of the screen. frame: the tracker if left out.
   function game.corner(frame)
     frame = frame or window
@@ -828,6 +886,10 @@ local function expect(name, game, values, words, signs)
   expectEqual(name .. ", words", game.words(), words)
   expectEqual(name .. ", signs", game.signs(), signs)
 end
+-- The same without a session. told: what stands in the place of the number
+local function expectResting(name, game, told)
+  expect(name, game, told .. NO_AMOUNTS, RESTING_WORDS, RESTING)
+end
 
 -- 00:42:17 with 1 gold 22 silver 35 copper in coins and 2 gold 17 silver 80 copper in items
 local FARMED = "1g 22s 35c | 2g 17s 80c | 3g 40s 15c"
@@ -843,26 +905,28 @@ do
   local game = newGame(nil, 1000, "login")
   expectEqual("no session after login: open", game.isOpen(), false)
   game.type("")
-  expect("no session", game, NOTHING, " | Sell Price | Start", "no Reset")
+  expectResting("no session", game, NO_SESSION)
+  expectEqual("no session, motion", game.motion(), "")
   expectEqual("no session, bar", game.bar(), "0.00 0.00 no line")
 
   game.press("Start")
-  expect("start", game, "-- | 00:00:00 | 0c | 0c | 0c", FIRST_MINUTE .. " | Sell Price | Pause", "light")
+  expect("start", game, "First minute | 00:00:00 | 0c | 0c | 0c", FIRST_MINUTE .. " | Sell Price | Pause", "light")
   expectEqual("start, bar", game.bar(), "0.00 0.00 no line")
   game.wait(40)
-  expect("first minute", game, "-- | 00:00:40 | 0c | 0c | 0c", FIRST_MINUTE .. " | Sell Price | Pause", "light")
+  expect("first minute", game, "First minute | 00:00:40 | 0c | 0c | 0c",
+    FIRST_MINUTE .. " | Sell Price | Pause", "light")
   game.press("Pause")
-  expect("first minute, paused", game, "-- | 00:00:40 | 0c | 0c | 0c", FIRST_MINUTE .. " | Sell Price | Resume",
-    "Paused, dark bars")
+  expect("first minute, paused", game, "First minute | 00:00:40 | 0c | 0c | 0c",
+    FIRST_MINUTE .. " | Sell Price | Resume", "Paused, dark bars")
   game.pass(300)
   game.tick()
-  expectEqual("time while paused", game.values(), "-- | 00:00:40 | 0c | 0c | 0c")
+  expectEqual("time while paused", game.values(), "First minute | 00:00:40 | 0c | 0c | 0c")
   game.press("Resume")
-  expect("resume", game, "-- | 00:00:40 | 0c | 0c | 0c", FIRST_MINUTE .. " | Sell Price | Pause", "light")
+  expect("resume", game, "First minute | 00:00:40 | 0c | 0c | 0c", FIRST_MINUTE .. " | Sell Price | Pause", "light")
   game.wait(20)
   expect("the minute is full", game, "0c | 00:01:00 | 0c | 0c | 0c", " | Sell Price | Pause", "light")
   game.press("Reset")
-  expect("reset while running", game, NOTHING, NOTHING_COUNTED .. " | Sell Price | Start", "no Reset")
+  expectResting("reset while running", game, NOTHING_COUNTED)
   expectEqual("sounds", table.concat(game.sounds, " "), "on on off on off")
   expectEqual("nothing is saved after reset", game.leave().character.session, nil)
 end
@@ -875,10 +939,10 @@ do
   expect("running with loot", game, "4g 82s | 00:42:17 | " .. FARMED, " | Sell Price | Pause", "light")
   game.press("Pause")
   game.press("Reset")
-  expect("reset while paused", game, NOTHING, SAVED .. " | Sell Price | Start", "no Reset")
+  expectResting("reset while paused", game, savedWith("4g 82s"))
   expectEqual("reset, bar", game.bar(), "0.00 0.00 no line")
   game.press("Start")
-  expectEqual("a new session starts at zero", game.values(), "-- | 00:00:00 | 0c | 0c | 0c")
+  expectEqual("a new session starts at zero", game.values(), "First minute | 00:00:00 | 0c | 0c | 0c")
 end
 
 do
@@ -899,7 +963,8 @@ do
   game.press("Start")
   game.pass(59.9)
   game.tick()
-  expect("59.9 seconds", game, "-- | 00:00:59 | 0c | 0c | 0c", FIRST_MINUTE .. " | Sell Price | Pause", "light")
+  expect("59.9 seconds", game, "First minute | 00:00:59 | 0c | 0c | 0c",
+    FIRST_MINUTE .. " | Sell Price | Pause", "light")
   game.pass(0.2)
   game.tick()
   expect("60.1 seconds", game, "0c | 00:01:00 | 0c | 0c | 0c", " | Sell Price | Pause", "light")
@@ -1008,7 +1073,7 @@ do
   game = newGame({ account = saved.account }, 1000, "login")
   expectEqual("another character: open", game.isOpen(), false)
   game.type("")
-  expectEqual("another character", game.values(), NOTHING)
+  expectEqual("another character", game.values(), NO_SESSION .. NO_AMOUNTS)
 end
 
 do
@@ -1044,13 +1109,13 @@ for _, arrival in ipairs({ "login", "reload" }) do
   local game = newGame(nil, 1000, "login")
   game.type("")
   game = newGame(game.leave(), 1000, arrival)
-  expect("left open without a session" .. at, game, NOTHING, " | Sell Price | Start", "no Reset")
+  expectResting("left open without a session" .. at, game, NO_SESSION)
   expectEqual("left open without a session, corner" .. at, game.corner(), FIRST_CORNER)
   expectEqual("left open without a session, sounds" .. at, #game.sounds, 0)
   game.press("Start")
   game.press("Pause")
   game = newGame(game.leave(), 1000, arrival)
-  expectEqual("left open with a session" .. at, game.values(), "-- | 00:00:00 | 0c | 0c | 0c")
+  expectEqual("left open with a session" .. at, game.values(), "First minute | 00:00:00 | 0c | 0c | 0c")
   game.close()
   game = newGame(game.leave(), 1000, arrival)
   expectEqual("left closed with a session" .. at, game.isOpen(), false)
@@ -1185,7 +1250,7 @@ do
 
     game.press("Start")
     game.set("isColorblind", true)
-    expectEqual("colorblind mode" .. at, game.values(), "-- | 00:00:00 | 0 copper | 0 copper | 0 copper")
+    expectEqual("colorblind mode" .. at, game.values(), "First minute | 00:00:00 | 0 copper | 0 copper | 0 copper")
     assert(game.size() ~= SIZE, "words need more room than icons")
     expectEqual("corner in colorblind mode" .. at, game.corner(), corner)
     game.close()
@@ -1194,7 +1259,7 @@ do
     game.type("")
     expectEqual("size after colorblind mode ended while closed" .. at, game.size(), SIZE)
     expectEqual("corner after colorblind mode ended while closed" .. at, game.corner(), corner)
-    expectEqual("money after colorblind mode" .. at, game.values(), "-- | 00:00:00 | 0c | 0c | 0c")
+    expectEqual("money after colorblind mode" .. at, game.values(), "First minute | 00:00:00 | 0c | 0c | 0c")
     game.press("Reset")
   end
 
@@ -1266,7 +1331,7 @@ do
   game.session().waiting.link = 1
   game.session().isIncomplete = true
   game.wait(1)
-  expect("large amounts and both notes", game, "-- | 00:00:01 | 0c | 123,456g 78s 89c | 123,456g 78s 89c",
+  expect("large amounts and both notes", game, "First minute | 00:00:01 | 0c | 123,456g 78s 89c | 123,456g 78s 89c",
     INCOMPLETE .. " | " .. LOADING .. " | Pause", "light, dimmed")
   expectEqual("size and places with large amounts and both notes", game.layout(), layout)
   game.press("Reset")
@@ -1304,7 +1369,9 @@ for _, scale in ipairs({ 1, 2 }) do
     expectEqual("full gold" .. at, standIns.dropCoins(game.values()):match("| ([^|]+) | [^|]+ | [^|]+$"),
       isColorblind and "2 gold" or "2g")
     game.press("Reset")
-    look(", no session") -- "--", which has no coin
+    local left = game.see("saved")
+    local _, right = game.see("perHour")
+    expectNear("middle of what was saved" .. at, (left + right) / 2, (18 + game.GoblinHubGoldTracker.width - 14) / 2)
   end
 end
 
@@ -1329,7 +1396,7 @@ do
 end
 
 -- "More than 88,888 gold". A letter of a sum is 14 wide at 200%, and a coin column needs 1.4 x 28 / 15 more. So with
--- "1,234,567g" the row is 24 + 8 + 60 + 16 + 143 + 8 + 45 + 8 + 45 = 357 wide. With "88,888g" the buttons, 324.
+-- "1,234,567g" the row is 24 + 8 + 60 + 16 + 143 + 8 + 45 + 8 + 45 = 357 wide. With "88,888g" the note, 330.
 do
   local FIFTH = 12345670000 / 5
   local saved = savedSession({ activeSeconds = 7200, coins = 2, runningSince = 7 })
@@ -1469,7 +1536,7 @@ end
 
 -- The small form. Where it goes on the screen is further down, under "The place when the form changes".
 
-local SMALL_SIZE, SMALL_SIZE_AT_200 = "252 84", 32 + 324 .. " 122"
+local SMALL_SIZE, SMALL_SIZE_AT_200 = "252 84", 32 + 330 .. " 122"
 
 local function openSmall(...)
   local game = newGame(...)
@@ -1493,18 +1560,18 @@ for _, scale in ipairs({ 1, 2 }) do
     expectEqual("small, " .. name .. ", places" .. at, game.smallLayout(), places)
   end
 
-  expectSmall("no session", "-- | -- | play")
+  expectSmall("no session", "No session | Start one to count your gold. | play")
   game.clickPlay()
-  expectSmall("start", "-- | 00:00:00 | pause | light")
+  expectSmall("start", "First minute | 00:00:00 | pause | light")
   game.wait(40)
-  expectSmall("first minute", "-- | 00:00:40 | pause | light")
+  expectSmall("first minute", "First minute | 00:00:40 | pause | light")
   game.clickPlay()
-  expectSmall("paused", "-- | 00:00:40 | Paused | play")
+  expectSmall("paused", "First minute | 00:00:40 | Paused | play")
   expectEqual("small, paused, tickers" .. at, game.countTickers(), 0)
   expectEqual("small, paused, listens to" .. at, game.listens(), "")
   game.pass(300)
   game.clickPlay()
-  expectSmall("resumed", "-- | 00:00:40 | pause | light")
+  expectSmall("resumed", "First minute | 00:00:40 | pause | light")
   expectEqual("small, resumed, tickers" .. at, game.countTickers(), 1)
   expectEqual("small, resumed, listens to" .. at, game.listens(), "LOOT MONEY")
   game.lootCoins(3, 0)
@@ -1520,12 +1587,12 @@ for _, scale in ipairs({ 1, 2 }) do
   expectEqual("sounds after Maximize" .. at, table.concat(game.sounds, " "), "on on on off on on")
   game.press("Reset")
   game.clickArrow("Minimize")
-  expectSmall("after Reset", "-- | -- | play")
+  expectSmall("after Reset", "Session saved | 1g 80s | per hour | play")
 
   -- The box of the title, arrow, X, the box of the clock, "Paused" and play button
   expectEqual("places in the small form" .. at, places, scale == 1
     and "58 1 142 0, 196 -3 28 28, 224 -3 28 28, 100 54 56 16, 164 56 36 12, 12 33 32 32"
-    or "58 1 246 0, 300 -3 28 28, 328 -3 28 28, 124 78 112 30, 244 84 54 18, 12 52 32 32")
+    or "58 1 252 0, 306 -3 28 28, 334 -3 28 28, 127 78 112 30, 247 84 54 18, 12 52 32 32")
 end
 
 do -- after login, with loot and with a price that is missing
@@ -1534,7 +1601,7 @@ do -- after login, with loot and with a price that is missing
   game = openSmall(farmed({ waiting = { link = 1 }, isIncomplete = true, hasShare = true }), 1000, "login")
   expectEqual("small with every note", game.small(), "4g 82s | 00:42:17 | Paused | play")
   game = openSmall(nil, 1000, "login", KOREAN)
-  expectEqual("small with only coins", game.small(), "-- | -- | play")
+  expectEqual("small with only coins", game.small(), "No session | Start one to count your gold. | play")
 end
 
 -- The sizes at every Text Size, and with long words for "Paused"
@@ -1543,7 +1610,7 @@ do
   game.set("scale", 0.8)
   expectEqual("never lower than the corners of the frame need", game.GoblinHubGoldTracker.height, 80)
 end
-for letters, width in pairs({ [10] = 32 + 324, [20] = 32 + 112 + 2 * (8 + 180) }) do
+for letters, width in pairs({ [10] = 32 + 330, [20] = 32 + 112 + 2 * (8 + 180) }) do
   local game = newGame(nil, 1000, "login", { QUEUED_STATUS_SUSPENDED = ("x"):rep(letters) })
   game.type("")
   game.set("scale", 2)
@@ -1751,7 +1818,7 @@ do
   expect("a price is missing", game, "4g 82s | 00:42:20 | " .. FARMED, " | " .. LOADING .. " | Pause",
     "light, dimmed")
   game.press("Reset")
-  expect("reset with a waiting item", game, NOTHING, SAVED .. " | Sell Price | Start", "no Reset")
+  expectResting("reset with a waiting item", game, savedWith("4g 82s"))
 end
 
 do
@@ -1761,7 +1828,7 @@ do
   game = newGame(game.leave(), 1000, "reload")
   expectEqual("incomplete after a reload", game.words(), INCOMPLETE .. " | Sell Price | Resume")
   game.press("Reset")
-  expect("reset of an incomplete session", game, NOTHING, SAVED .. " | Sell Price | Start", "no Reset")
+  expectResting("reset of an incomplete session", game, savedWith("4g 82s"))
   game = newGame(savedSession({ activeSeconds = 20, isIncomplete = true }), 1000, "login")
   expectEqual("incomplete in the first minute", game.words(), INCOMPLETE .. " | Sell Price | Resume")
 end
@@ -1784,7 +1851,7 @@ do
       local game = newGame({ character = character }, 1000, arrival)
       expectEqual("damaged session " .. index .. ": open", game.isOpen(), false)
       game.type("")
-      expectEqual("damaged session " .. index, game.values(), NOTHING)
+      expectEqual("damaged session " .. index, game.values(), NO_SESSION .. NO_AMOUNTS)
       game.press("Start")
       expectEqual("saved after damaged session " .. index, game.leave().character.session.activeSeconds, 0)
     end
@@ -1863,7 +1930,7 @@ for language, texts in pairs({ English = ENGLISH, Russian = RUSSIAN }) do
       expectEqual("texts written" .. at, game.texts, textsBefore)
       game.type("")
     end
-    expect("coins and items" .. at, game, "-- | 00:00:00 | 3s 8c | 2s 65c | 5s 73c",
+    expect("coins and items" .. at, game, "First minute | 00:00:00 | 3s 8c | 2s 65c | 5s 73c",
       FIRST_MINUTE .. " | Sell Price | Pause", "light")
     expectEqual("coins and items, bar" .. at, game.bar(), "0.54 1.00 line")
   end
@@ -1921,7 +1988,7 @@ do
   expectEqual("listens to without a session", game.listens(), "")
   game.type("")
   loot()
-  expect("loot without a session", game, NOTHING, " | Sell Price | Start", "no Reset")
+  expectResting("loot without a session", game, NO_SESSION)
   game.press("Start")
   expectEqual("listens to while running", game.listens(), "LOOT MONEY")
   game.close()
@@ -1930,7 +1997,7 @@ do
   game.press("Pause")
   expectEqual("listens to while paused", game.listens(), "")
   loot()
-  expect("loot while paused", game, "-- | 00:00:00 | 0c | 0c | 0c", FIRST_MINUTE .. " | Sell Price | Resume",
+  expect("loot while paused", game, "First minute | 00:00:00 | 0c | 0c | 0c", FIRST_MINUTE .. " | Sell Price | Resume",
     "Paused, dark bars")
   game.press("Resume")
   expectEqual("listens to after Resume", game.listens(), "LOOT MONEY")
@@ -1977,7 +2044,7 @@ do -- alone first, then in a group
   local game = newGroup(0)
   game.lootCoins(3, 0)
   game.lootItem(CLOTH)
-  expect("alone in the first minute", game, "-- | 00:00:00 | 3s | 13c | 3s 13c",
+  expect("alone in the first minute", game, "First minute | 00:00:00 | 3s | 13c | 3s 13c",
     FIRST_MINUTE .. " | Sell Price | Pause", "light")
   game.wait(5 * 60)
   game.lootCoins(2, 0)
@@ -2004,10 +2071,11 @@ end
 do
   local game = newGroup(20)
   game.shareCoins(2)
-  expect("a share in the first minute", game, "-- | 00:00:20 | 2s | 0c | 2s", FIRST_MINUTE .. " | Sell Price | Pause",
-    "light")
+  expect("a share in the first minute", game, "First minute | 00:00:20 | 2s | 0c | 2s",
+    FIRST_MINUTE .. " | Sell Price | Pause", "light")
   game.wait(39)
-  expect("a share, second 59", game, "-- | 00:00:59 | 2s | 0c | 2s", FIRST_MINUTE .. " | Sell Price | Pause", "light")
+  expect("a share, second 59", game, "First minute | 00:00:59 | 2s | 0c | 2s",
+    FIRST_MINUTE .. " | Sell Price | Pause", "light")
   game.wait(1)
   expect("a share, second 60", game, "1g 20s | 00:01:00 | 2s | 0c | 2s", GROUP_SHARE .. " | Sell Price | Pause",
     "light")
@@ -2029,7 +2097,7 @@ for _, isHiddenFirst in ipairs({ false, true }) do
   expect("share and hidden loot, later" .. at, game, "46s 45c | 00:05:10 | 4s | 0c | 4s",
     INCOMPLETE .. " | Sell Price | Pause", "light")
   game.press("Reset")
-  expect("share and hidden loot, Reset" .. at, game, NOTHING, SAVED .. " | Sell Price | Start", "no Reset")
+  expectResting("share and hidden loot, Reset" .. at, game, savedWith("46s 45c"))
 end
 
 do
@@ -2065,7 +2133,7 @@ for name, message in pairs({
     if isClosed then game.close() end
     game.fire(unpack(message))
     if isClosed then game.type("") end
-    expect(at, game, "-- | 00:00:00 | 0c | 0c | 0c", INCOMPLETE .. " | Sell Price | Pause", "light")
+    expect(at, game, "First minute | 00:00:00 | 0c | 0c | 0c", INCOMPLETE .. " | Sell Price | Pause", "light")
     game.wait(70)
     game.lootCoins(3, 8)
     expect(at .. ", later", game, "1g 58s | 00:01:10 | 3s 8c | 0c | 3s 8c",
@@ -2085,8 +2153,8 @@ local function newWaiting()
   game.type("")
   game.press("Start")
   game.lootItem(SWORD, 2)
-  expect("no note before the next tick", game, "-- | 00:00:00 | 0c | 0c | 0c", FIRST_MINUTE .. " | Sell Price | Pause",
-    "light")
+  expect("no note before the next tick", game, "First minute | 00:00:00 | 0c | 0c | 0c",
+    FIRST_MINUTE .. " | Sell Price | Pause", "light")
   expectEqual("listens to while an item waits", game.listens(), "ITEM LOOT MONEY")
   return game
 end
@@ -2094,34 +2162,35 @@ end
 do
   local game = newWaiting()
   game.arrive(SWORD, 200)
-  expectEqual("nothing is counted at the event", game.values(), "-- | 00:00:00 | 0c | 0c | 0c")
+  expectEqual("nothing is counted at the event", game.values(), "First minute | 00:00:00 | 0c | 0c | 0c")
   game.nextFrame()
-  expect("price before the next tick", game, "-- | 00:00:00 | 0c | 4s | 4s", FIRST_MINUTE .. " | Sell Price | Pause",
-    "light")
+  expect("price before the next tick", game, "First minute | 00:00:00 | 0c | 4s | 4s",
+    FIRST_MINUTE .. " | Sell Price | Pause", "light")
   expectEqual("listens to when nothing waits any more", game.listens(), "LOOT MONEY")
   game.wait(1)
-  expect("the tick after it", game, "-- | 00:00:01 | 0c | 4s | 4s", FIRST_MINUTE .. " | Sell Price | Pause", "light")
+  expect("the tick after it", game, "First minute | 00:00:01 | 0c | 4s | 4s",
+    FIRST_MINUTE .. " | Sell Price | Pause", "light")
 end
 
 do
   local game = newWaiting()
   game.wait(1)
-  expect("a price is missing at the tick", game, "-- | 00:00:01 | 0c | 0c | 0c",
+  expect("a price is missing at the tick", game, "First minute | 00:00:01 | 0c | 0c | 0c",
     FIRST_MINUTE .. " | " .. LOADING .. " | Pause", "light, dimmed")
   game.lootItem(CLOTH)
   game.lootCoins(3, 8)
-  expect("other loot leaves the note", game, "-- | 00:00:01 | 3s 8c | 13c | 3s 21c",
+  expect("other loot leaves the note", game, "First minute | 00:00:01 | 3s 8c | 13c | 3s 21c",
     FIRST_MINUTE .. " | " .. LOADING .. " | Pause", "light, dimmed")
   game.arrive(SWORD, 200)
   game.arrive(SWORD, 200)
   expectEqual("counts for two events in one frame", game.nextFrame(), 1)
-  expect("price after the tick", game, "-- | 00:00:01 | 3s 8c | 4s 13c | 7s 21c",
+  expect("price after the tick", game, "First minute | 00:00:01 | 3s 8c | 4s 13c | 7s 21c",
     FIRST_MINUTE .. " | Sell Price | Pause", "light")
   game.prices[SWORD] = nil
   game.lootItem(SWORD)
   game.arrive(SWORD, 200)
   game.nextFrame()
-  expectEqual("the next late price", game.values(), "-- | 00:00:01 | 3s 8c | 6s 13c | 9s 21c")
+  expectEqual("the next late price", game.values(), "First minute | 00:00:01 | 3s 8c | 6s 13c | 9s 21c")
 end
 
 do
@@ -2129,7 +2198,7 @@ do
   game.wait(1)
   game.arrive(SWORD, 0)
   game.nextFrame()
-  expect("an item without a vendor price takes the note away", game, "-- | 00:00:01 | 0c | 0c | 0c",
+  expect("an item without a vendor price takes the note away", game, "First minute | 00:00:01 | 0c | 0c | 0c",
     FIRST_MINUTE .. " | Sell Price | Pause", "light")
 end
 
@@ -2144,11 +2213,11 @@ for _, isKnown in ipairs({ false, true }) do
     game.arrive(link, 200)
   end
   game.lootItem(SWORD, 2)
-  expectEqual("a price inside its call" .. at, game.values(), isKnown and "-- | 00:00:00 | 0c | 4s | 4s"
-    or "-- | 00:00:00 | 0c | 0c | 0c")
+  expectEqual("a price inside its call" .. at, game.values(), isKnown and "First minute | 00:00:00 | 0c | 4s | 4s"
+    or "First minute | 00:00:00 | 0c | 0c | 0c")
   game.nextFrame()
   game.nextFrame()
-  expect("a price inside its call, next frame" .. at, game, "-- | 00:00:00 | 0c | 4s | 4s",
+  expect("a price inside its call, next frame" .. at, game, "First minute | 00:00:00 | 0c | 4s | 4s",
     FIRST_MINUTE .. " | Sell Price | Pause", "light")
   expectEqual("a price inside its call, listens to" .. at, game.listens(), "LOOT MONEY")
 end
@@ -2160,7 +2229,7 @@ do
   expectEqual("listens to while paused and an item waits", game.listens(), "ITEM")
   game.arrive(SWORD, 200)
   game.nextFrame()
-  expect("price while paused", game, "-- | 00:00:00 | 0c | 4s | 4s", FIRST_MINUTE .. " | Sell Price | Resume",
+  expect("price while paused", game, "First minute | 00:00:00 | 0c | 4s | 4s", FIRST_MINUTE .. " | Sell Price | Resume",
     "Paused, dark bars")
   expectEqual("listens to while paused and nothing waits", game.listens(), "")
 end
@@ -2171,7 +2240,8 @@ for _, startsAgain in ipairs({ false, true }) do
   game.press("Reset")
   if startsAgain then game.press("Start") end
   expectEqual("counts that are still to come after Reset", game.nextFrame(), 1)
-  expectEqual("a count after Reset", game.values(), startsAgain and "-- | 00:00:00 | 0c | 0c | 0c" or NOTHING)
+  expectEqual("a count after Reset", game.values(), startsAgain and "First minute | 00:00:00 | 0c | 0c | 0c"
+    or TOO_SHORT .. NO_AMOUNTS)
   expectEqual("listens to after Reset with a waiting item", game.listens(), startsAgain and "LOOT MONEY" or "")
 end
 
@@ -2185,7 +2255,7 @@ do
   expectEqual("a failed load leaves the note", game.words(), FIRST_MINUTE .. " | " .. LOADING .. " | Pause")
   game.prices[SWORD] = 200
   game.lootItem(CLOTH)
-  expectEqual("asked again with the next item", game.values(), "-- | 00:00:01 | 0c | 4s 13c | 4s 13c")
+  expectEqual("asked again with the next item", game.values(), "First minute | 00:00:01 | 0c | 4s 13c | 4s 13c")
 end
 
 -- Items that other addons ask for. A waiting item is not asked for again because of them, and its own event still
@@ -2256,16 +2326,16 @@ do
     local signs = arrival == "login" and "Paused, dark bars" or "light"
 
     game = newGame(saved, 1000, arrival, nil, { [SWORD] = 200 })
-    expect("price known at " .. arrival, game, "-- | 00:00:00 | 0c | 4s | 4s",
+    expect("price known at " .. arrival, game, "First minute | 00:00:00 | 0c | 4s | 4s",
       FIRST_MINUTE .. " | Sell Price | " .. word, signs)
     expectEqual("price known at " .. arrival .. ", motion", game.motion(), "")
 
     game = newGame(saved, 1000, arrival)
-    expect("price missing at " .. arrival, game, "-- | 00:00:00 | 0c | 0c | 0c",
+    expect("price missing at " .. arrival, game, "First minute | 00:00:00 | 0c | 0c | 0c",
       FIRST_MINUTE .. " | " .. LOADING .. " | " .. word, signs .. ", dimmed")
     game.arrive(SWORD, 200)
     game.nextFrame()
-    expect("price after " .. arrival, game, "-- | 00:00:00 | 0c | 4s | 4s",
+    expect("price after " .. arrival, game, "First minute | 00:00:00 | 0c | 4s | 4s",
       FIRST_MINUTE .. " | Sell Price | " .. word, signs)
     expectEqual("counted once after " .. arrival,
       newGame(game.leave(), 1000, "reload", nil, { [SWORD] = 200 }).session().items, 400)
@@ -2368,7 +2438,7 @@ for _, arrival in ipairs({ "login", "reload" }) do
     game.lootItem(SWORD)
     expectIncomes("loot after a login" .. at, game.lines(), { 0, "400 - 2 " .. SWORD_PART }, { 0, "308" },
       { 100, "200 - 1 " .. SWORD_PART })
-    expectEqual("loot after a login, values" .. at, game.values(), "-- | 00:00:00 | 3s 8c | 6s | 9s 8c")
+    expectEqual("loot after a login, values" .. at, game.values(), "First minute | 00:00:00 | 3s 8c | 6s | 9s 8c")
   end
 end
 
@@ -2459,7 +2529,7 @@ for _, broken in ipairs({ false, "readLine", "moveLines", "limitLists" }) do
   expectEqual("history" .. at, game.history(), entry)
   expectEqual("zones" .. at, game.savedZones(),
     ("Wailing Caverns party %d, Duskwood 100"):format(broken == "readLine" and 1399 or 1400))
-  expect("after Reset" .. at, game, NOTHING, SAVED .. " | Sell Price | Start", "no Reset")
+  expectResting("after Reset" .. at, game, savedWith("52s 46c")) -- with the price that had come by then
   expectEqual("listens to after Reset" .. at, game.listens(), "")
   expectEqual("the session after Reset" .. at, game.session(), nil)
 
@@ -2469,7 +2539,7 @@ for _, broken in ipairs({ false, "readLine", "moveLines", "limitLists" }) do
   pcall(game.press, "Reset")
   entry = TUESDAY .. " Duskwood Anna 60 500, " .. entry
   expectEqual("the next session" .. at, game.history(), entry)
-  expect("after the next Reset" .. at, game, NOTHING, SAVED .. " | Sell Price | Start", "no Reset")
+  expectResting("after the next Reset" .. at, game, savedWith("3g"))
 
   -- Two doors with the same error: each session is saved, and none twice.
   game.press("Start")
@@ -2486,7 +2556,8 @@ for _, broken in ipairs({ false, "readLine", "moveLines", "limitLists" }) do
     TUESDAY .. " Scholomance Anna 65 300, " .. TUESDAY .. " Duskwood Anna 65 400, " .. entry)
   expectEqual("the session after two doors" .. at, game.session().coins, 200)
   game.tick()
-  expect("after two doors" .. at, game, "-- | 00:00:03 | 2s | 0c | 2s", LAST_SAVED .. " | Sell Price | Pause", "light")
+  expect("after two doors" .. at, game, "First minute | 00:00:03 | 2s | 0c | 2s",
+    LAST_SAVED .. " | Sell Price | Pause", "light")
 end
 
 -- The second value from the addon TradeSkillMaster, TSM for short. How it is worked out is in
@@ -2523,7 +2594,7 @@ for name, case in pairs({
   local game = newMarket()
   game.kinds[SWORD] = case[1]
   game.lootItem(SWORD)
-  expectEqual("loot that " .. name .. ", values", game.values(), "-- | 00:00:00 | 0c | 1s | 1s")
+  expectEqual("loot that " .. name .. ", values", game.values(), "First minute | 00:00:00 | 0c | 1s | 1s")
   expectEqual("loot that " .. name .. ", the second value", game.second(), case[2])
   expectIncomes("loot that " .. name, game.lines(), { 0, (case[2] == "0" and "100 -" or "100 10000") .. " 1 "
     .. SWORD_PART })
@@ -2567,12 +2638,12 @@ do -- "Switched on in the middle"
   expectEqual("on again, whether there is a second value", game.hasSecondValue(), true)
   game.lootItem(SWORD)
   expectEqual("switched on in the middle", game.second(), "9900, some missed")
-  expectEqual("switched on in the middle, values", game.values(), "-- | 00:00:00 | 0c | 1g 1s | 1g 1s")
+  expectEqual("switched on in the middle, values", game.values(), "First minute | 00:00:00 | 0c | 1g 1s | 1g 1s")
 
   -- "Switched off in the middle", and on again
   game.switchTSM(false)
   expectEqual("switched off in the middle, whether there is a second value", game.hasSecondValue(), false)
-  expectEqual("switched off in the middle, values", game.values(), "-- | 00:00:00 | 0c | 1g 1s | 1g 1s")
+  expectEqual("switched off in the middle, values", game.values(), "First minute | 00:00:00 | 0c | 1g 1s | 1g 1s")
   game.lootItem(SWORD, 3)
   game.lootCoins(1, 0)
   expectEqual("loot after switching off", game.second(), "9900, some missed")
@@ -2676,9 +2747,9 @@ do -- "Usual loot at the limit": the line and the row keep their sums, also afte
   end
   local game = newMarket({ market = market })
   game.lootItem(CLOTH, 10)
-  expectEqual("just below the limit", game.shown(), "-- | 99,999,999g 99s 90c")
+  expectEqual("just below the limit", game.shown(), " | 99,999,999g 99s 90c")
   game.lootCoins(5, 0)
-  expectEqual("above the limit", game.shown(), "-- | 100,000,000g 4s 90c")
+  expectEqual("above the limit", game.shown(), " | 100,000,000g 4s 90c")
   game.pass(60)
   local saved = game.leave()
   saved.market = market
@@ -2744,7 +2815,7 @@ for name, case in pairs({
   game.lootItem(CLOTH)
   expectEqual("the second value" .. at, game.second(), case[2] and "9900" or "nil, some missed")
   expectEqual("whether there is one" .. at, game.hasSecondValue(), case[2])
-  expectEqual("whether it is shown" .. at, game.shown(), case[2] and "-- | 1g" or "none")
+  expectEqual("whether it is shown" .. at, game.shown(), case[2] and " | 1g" or "none")
   expectEqual("on in the tracker" .. at, game.isTSMOn(), case[2])
   -- On is saved as true and off as nothing, whatever was there before.
   expectEqual("switched on" .. at, game.switchTSM(true), true)
@@ -2956,14 +3027,14 @@ end
 do -- "First minute", and pale while a price is missing. game.shown compares line and row with the number.
   local game = newGame({ market = sellAll, character = switchedOn() }, 1000, "login", nil, newPrices())
   game.type("")
-  expectEqual("no session", game.shown(), "-- | --")
+  expectEqual("no session", game.shown(), " | ")
   game.press("Start")
-  expectEqual("start", game.shown(), "-- | 0c")
+  expectEqual("start", game.shown(), " | 0c")
   game.wait(40)
   game.lootCoins(3, 0)
   game.lootItem(CLOTH)
-  expectEqual("first minute, values", game.values(), "-- | 00:00:40 | 3s | 1s | 4s")
-  expectEqual("first minute", game.shown(), "-- | 1g 3s")
+  expectEqual("first minute, values", game.values(), "First minute | 00:00:40 | 3s | 1s | 4s")
+  expectEqual("first minute", game.shown(), " | 1g 3s")
   game.wait(20)
   expectEqual("the minute is full, values", game.values(), "2g 40s | 00:01:00 | 3s | 1s | 4s")
   expectEqual("the minute is full", game.shown(), "61g 80s | 1g 3s")
@@ -2987,7 +3058,7 @@ do -- "First minute", and pale while a price is missing. game.shown compares lin
   expectEqual("the price is there, small", game.shown(), "102g 92s") -- 2g 3s in 71 seconds
   game.clickArrow("Maximize")
   game.press("Reset")
-  expectEqual("after Reset", game.shown(), "-- | --")
+  expectEqual("after Reset", game.shown(), " | ")
 end
 
 -- Sizes and places in every state. lines: upper edge and height of the line, of Total and of the row below it. places:
@@ -3039,6 +3110,127 @@ for _, case in ipairs({
   expectPlaces("after Reset")
 end
 
+-- The line "Auction" is there only below a number. Its room is always there, so nothing changes its size or its place:
+-- not when the first minute is full, and not with Reset. In each state the window is also measured anew.
+for _, scale in ipairs({ 1, 2 }) do
+  for _, isOn in ipairs({ false, true }) do
+    for _, form in ipairs({ "large", "small" }) do
+      local game = newGame({ scale = scale, market = sellAll, character = isOn and switchedOn() or nil }, 1000, "login",
+        nil, newPrices())
+      game.type("")
+      if form == "small" then game.clickArrow("Minimize") end
+      local sizes = {
+        { large = { SIZE, SIZE_WITH_TSM }, small = { SMALL_SIZE, SMALL_SIZE_WITH_TSM } },
+        { large = { SIZE_AT_200, SIZE_WITH_TSM_AT_200 }, small = { SMALL_SIZE_AT_200, SMALL_SIZE_WITH_TSM_AT_200 } },
+      }
+      expectEqual("the size", game.size(), sizes[scale][form][isOn and 2 or 1])
+      local corner, places = game.corner(), game.fixedPlaces()
+      local function expectSame(name, told)
+        local at = (", %s, auction prices %s, Text Size %d"):format(form, isOn and "on" or "off", scale)
+        expectEqual(name .. at, game.told() or "the number", told)
+        expectEqual(name .. ", places" .. at, game.fixedPlaces(), places)
+        game.close()
+        game.type("")
+        expectEqual(name .. ", opened anew, places" .. at, game.fixedPlaces(), places)
+        game.clickArrow(form == "large" and "Minimize" or "Maximize")
+        game.clickArrow(form == "large" and "Maximize" or "Minimize")
+        expectEqual(name .. ", changed twice, places" .. at, game.fixedPlaces(), places)
+        expectEqual(name .. ", corner" .. at, game.corner(), corner)
+      end
+      local function press(word) -- of the large form
+        if form == "small" then game.clickArrow("Maximize") end
+        game.press(word)
+        if form == "small" then game.clickArrow("Minimize") end
+      end
+      expectSame("at rest", NO_SESSION)
+      press("Start")
+      expectSame("the first minute", "First minute")
+      press("Pause")
+      expectSame("the first minute, paused", "First minute")
+      press("Resume")
+      game.lootCoins(3, 0)
+      game.wait(59)
+      expectSame("the last second of it", "First minute")
+      game.wait(1)
+      expectSame("the minute is full", "the number")
+      press("Reset")
+      expectSame("at rest again", savedWith("1g 80s"))
+      press("Start")
+      press("Reset")
+      expectSame("nothing was saved", TOO_SHORT)
+    end
+  end
+end
+
+do -- Auction prices are switched on and off without a session: the gray row comes and goes, and no line.
+  local game = newGame({ market = sellAll }, 1000, "login", nil, newPrices())
+  game.type("")
+  game.drag(500, 600)
+  for _, told in ipairs({ NO_SESSION, TOO_SHORT }) do
+    for _ = 1, 2 do
+      expectResting("auction prices off", game, told)
+      expectEqual("auction prices off, size", game.shown() .. ", " .. game.size(), "none, " .. SIZE)
+      game.switchTSM(true)
+      expectResting("auction prices on", game, told)
+      expectEqual("auction prices on, size", game.shown() .. ", " .. game.size(), " | , " .. SIZE_WITH_TSM)
+      expectEqual("auction prices on, corner", game.corner(), "500 600")
+      game.pointAt("row")
+      expectEqual("pointing at the gray row", game.tooltip():match("Auction\n.*"), AUCTION_HINT)
+      game.pointAt()
+      game.switchTSM(false)
+      expectEqual("auction prices off again, corner", game.corner(), "500 600")
+    end
+    game.press("Start")
+    game.press("Reset")
+  end
+end
+
+do -- The minute gets full, and a new session begins at a door, while the player drags the window.
+  local game = newGame({ market = sellAll, character = switchedOn(), zone = STRATHOLME[1],
+    instance = { STRATHOLME[2], STRATHOLME[3] } }, 1000, "login", nil, newPrices())
+  game.type("")
+  game.press("Start")
+  game.lootCoins(3, 0)
+  game.wait(59)
+  game.startDrag(300, 700)
+  game.wait(1)
+  local function expectDragged(name, values, shown)
+    expectEqual(name .. ", values", game.values(), values)
+    expectEqual(name .. ", the second value", game.shown(), shown)
+    expectEqual(name .. ", size", game.size(), SIZE_WITH_TSM)
+    expectEqual(name .. ", still moving", game.GoblinHubGoldTracker.isMoving, true)
+  end
+  expectDragged("the minute is full during a drag", "1g 80s | 00:01:00 | 3s | 0c | 3s", "1g 80s | 3s")
+  game.goTo(SCHOLOMANCE)
+  game.tick()
+  expectDragged("a door during a drag", "First minute | 00:00:03 | 0c | 0c | 0c", " | 0c")
+  game.wait(57)
+  expectDragged("its first minute is full during a drag", "0c | 00:01:00 | 0c | 0c | 0c", "0c | 0c")
+  game.GoblinHubGoldTracker.scripts.OnDragStop(game.GoblinHubGoldTracker)
+  expectEqual("the corner after the drag", game.corner(), "300 700")
+  expectEqual("the size after the drag", game.size(), SIZE_WITH_TSM)
+end
+
+do -- Text Size and colorblind mode change within the first minute. The number comes in their size and with their signs.
+  local game = newGame(nil, 1000, "login")
+  game.type("")
+  game.press("Start")
+  game.lootCoins(3, 0)
+  game.wait(30)
+  game.set("scale", 2)
+  game.set("isColorblind", true)
+  local size = game.size()
+  expectEqual("other settings in the first minute", game.values(),
+    "First minute | 00:00:30 | 3 silver | 0 copper | 3 silver")
+  expectEqual("the height of the words", game.GoblinHubGoldTracker.words.first.fontHeight, 36)
+  game.wait(30)
+  expectEqual("the minute is full with other settings", game.values(),
+    "1 gold 80 silver | 00:01:00 | 3 silver | 0 copper | 3 silver")
+  local _, _, height = game.see("number")
+  expectEqual("the height of the number", height, 48)
+  expectEqual("the size when the minute is full", game.size(), size)
+end
+
 -- Word and sum stand in the middle of the window together, as the player sees them, with 6 times the Text Size between
 -- them and at most 2 more, because widths are rounded up. The last coins of the row end where those of Total end.
 for _, scale in ipairs({ 1, 2 }) do
@@ -3059,8 +3251,6 @@ for _, scale in ipairs({ 1, 2 }) do
     look(", one coin")
     game.lootItem(CLOTH, 3)
     look(", two coins")
-    game.press("Reset")
-    look(", no session")
   end
 end
 
@@ -3446,7 +3636,7 @@ for name, case in pairs({ -- how many swords before and after the click, which a
       if isCoins then game.lootCoins(3, 0) end
       if before > 0 then game.lootItem(SWORD, before) end
       expectEqual("before the click" .. at, game.shown(),
-        "-- | " .. (isCoins and "3s" or before > 0 and before .. "s" or "0c"))
+        " | " .. (isCoins and "3s" or before > 0 and before .. "s" or "0c"))
       if isDefaults then game.options.resetAll() else game.switchTSM(false) end
       if after > 0 then game.lootItem(SWORD, after) end
       game.wait(100)
@@ -3631,8 +3821,8 @@ do -- so that the names in here are not in the way of the rest of the file
     ["no session"] = { "No session (gold)" }, -- instead of the number
     ["paused"] = { "3g (gold)\nPaused: 30 Min (white)", gold = {} },
     ["running"] = { "3g (gold)\nRunning: 30 Min (white)", gold = { runningSince = 7 }, arrival = "reload" },
-    ["first minute"] = { "-- (gold)\nRunning: < 1 minute (white)", gold = { runningSince = 7, activeSeconds = 59.9 },
-      arrival = "reload" },
+    ["first minute"] = { "First minute (gold)\nRunning: < 1 minute (white)",
+      gold = { runningSince = 7, activeSeconds = 59.9 }, arrival = "reload" },
     ["a full minute"] = { "90g (gold)\nPaused: 1 Min (white)", gold = { activeSeconds = 60 } },
     ["nothing counted"] = { "0c (gold)\nPaused: 30 Min (white)", gold = { coins = 0 } },
     ["loot that could not be counted"] = { "3g (gold)\nPaused: 30 Min (white)" .. NOT_COUNTED_YET,
@@ -3641,7 +3831,8 @@ do -- so that the names in here are not in the way of the rest of the file
       gold = { waiting = { [SWORD] = 1 } } },
     ["both"] = { "3g (gold)\nPaused: 30 Min (white)" .. NOT_COUNTED_YET .. NO_PRICE_YET,
       gold = { isIncomplete = true, waiting = { [SWORD] = 1 } } },
-    ["both in the first minute"] = { "-- (gold)\nPaused: < 1 minute (white)" .. NOT_COUNTED_YET .. NO_PRICE_YET,
+    ["both in the first minute"] = {
+      "First minute (gold)\nPaused: < 1 minute (white)" .. NOT_COUNTED_YET .. NO_PRICE_YET,
       gold = { activeSeconds = 5, isIncomplete = true, hasShare = true, waiting = { [SWORD] = 1 } } },
     ["Korean"] = { "3g (gold)\nPaused: 30 Min (white)" .. NOT_COUNTED_HERE, gold = {}, texts = KOREAN },
     ["Korean, both"] = { "3g (gold)\nPaused: 30 Min (white)" .. NOT_COUNTED_YET .. NOT_COUNTED_HERE,
@@ -3692,6 +3883,12 @@ do -- so that the names in here are not in the way of the rest of the file
   expectGold("hidden loot, closed", "30s", 1, NOT_COUNTED_YET .. NO_PRICE_YET)
   game.pass(60)
   expectGold("a minute later, closed", "15s", 2, NOT_COUNTED_YET .. NO_PRICE_YET)
+  game.type("")
+  game.press("Reset")
+  expectEqual("what Reset tells in the window", game.told(), savedWith("15s"))
+  expectEntry("after Reset", game, "No session (gold)")
+  game.press("Start")
+  expectEntry("the first minute", game, "First minute (gold)\nRunning: < 1 minute (white)")
 end
 
 -- Pointing in between changes nothing of what is counted, saved or kept in the history.
@@ -3886,7 +4083,7 @@ do -- Loot does not touch the button, so an error in it cannot cost an amount.
   game.lootItem(SWORD, 2)
   game.arrive(SWORD, 50)
   game.nextFrame()
-  expectEqual("loot beside a broken button", game.values(), "-- | 00:00:00 | 5s | 1s | 6s")
+  expectEqual("loot beside a broken button", game.values(), "First minute | 00:00:00 | 5s | 1s | 6s")
 end
 
 do -- everything that a session holds after a minute
@@ -3906,16 +4103,16 @@ end
 do
   local game = newGame(nil, 1000, "login", KOREAN, { [CLOTH] = 13 })
   game.type("")
-  expect("only coins, no session", game, NOTHING, " | " .. ONLY_COINS .. " | Start", "no Reset")
+  expect("only coins, no session", game, NO_SESSION .. NO_AMOUNTS, " | " .. ONLY_COINS .. " | Start", RESTING)
   local layout = game.layout()
   game.press("Start")
   expectEqual("only coins, listens to", game.listens(), "MONEY")
   game.lootItem(CLOTH)
   game.fire("CHAT_MSG_LOOT", HIDDEN)
-  expect("only coins, an item", game, "-- | 00:00:00 | 0c | -- | 0c", FIRST_MINUTE .. " | " .. ONLY_COINS .. " | Pause",
-    "light")
+  expect("only coins, an item", game, "First minute | 00:00:00 | 0c | -- | 0c",
+    FIRST_MINUTE .. " | " .. ONLY_COINS .. " | Pause", "light")
   game.lootCoins(3, 8)
-  expect("only coins, coins", game, "-- | 00:00:00 | 3s 8c | -- | 3s 8c",
+  expect("only coins, coins", game, "First minute | 00:00:00 | 3s 8c | -- | 3s 8c",
     FIRST_MINUTE .. " | " .. ONLY_COINS .. " | Pause", "light")
   expectEqual("only coins, bar", game.bar(), "1.00 1.00 no line")
   expectEqual("only coins, size and places", game.layout(), layout)
@@ -3954,7 +4151,10 @@ do
   game.nextFrame()
   expectEqual("motion after an item without a vendor price", game.motion(), "")
   game.press("Reset")
-  expectEqual("motion after Reset", game.motion(), "")
+  expectEqual("motion after Reset", game.motion(), "the words come")
+  game.close()
+  game.type("")
+  expectEqual("motion after Reset, closed and opened", game.motion(), "")
 end
 
 -- Reset saves the session
@@ -3974,7 +4174,7 @@ for _, isPaused in ipairs({ false, true }) do
   game.press("Reset")
   local expected = TUESDAY .. " Duskwood Anna 90 373"
   expectEqual("history after Reset" .. at, game.history(), expected)
-  expect("tracker after Reset" .. at, game, NOTHING, SAVED .. " | Sell Price | Start", "no Reset")
+  expectResting("tracker after Reset" .. at, game, savedWith("1g 49s"))
   local saved = game.leave()
   expectEqual("saved session after Reset" .. at, saved.character.session, nil)
   expectEqual("history after the next login" .. at, newGame(saved, 1000, "login").history(), expected)
@@ -3990,12 +4190,12 @@ do
   game.pass(59)
   game.press("Reset")
   expectEqual("history after a session that is too short", game.history(), before)
-  expectEqual("tracker after a session that is too short", game.values(), NOTHING)
+  expectEqual("tracker after a session that is too short", game.values(), TOO_SHORT .. NO_AMOUNTS)
   game.press("Start")
   game.pass(20 * 60)
   game.press("Reset")
   expectEqual("history after a session without loot", game.history(), before)
-  expectEqual("tracker after a session without loot", game.values(), NOTHING)
+  expectEqual("tracker after a session without loot", game.values(), NOTHING_COUNTED .. NO_AMOUNTS)
 end
 
 -- Started in Westfall on Monday. Everything after that happens in Duskwood, from the reload on also on Tuesday.
@@ -4217,12 +4417,13 @@ for _, form in ipairs(FORMS) do -- "Two dungeons without Reset", as all windows 
   game.goTo(SCHOLOMANCE)
   game.tick()
   if form == "small" then
-    expectEqual("the new session" .. at, game.small(), "-- | 00:00:03 | pause | light")
+    expectEqual("the new session" .. at, game.small(), "First minute | 00:00:03 | pause | light")
     game.clickArrow("Maximize")
   elseif form == "closed" then
     game.type("")
   end
-  expect("the new session" .. at, game, "-- | 00:00:03 | 0c | 0c | 0c", LAST_SAVED .. " | Sell Price | Pause", "light")
+  expect("the new session" .. at, game, "First minute | 00:00:03 | 0c | 0c | 0c",
+    LAST_SAVED .. " | Sell Price | Pause", "light")
   expectEqual("the new session, bar" .. at, game.bar(), "0.00 0.00 no line")
   expectEqual("the new session, motion" .. at, game.motion(), "")
   expectEqual("both sessions" .. at, game.sessions(), "0 Stratholme 2710 5000 | 2710 Scholomance 3 0")
@@ -4232,7 +4433,7 @@ for _, form in ipairs(FORMS) do -- "Two dungeons without Reset", as all windows 
   expectEqual("lines of the new one" .. at, game.lines(), "")
   expectEqual("ticks" .. at, game.countTickers(), 1)
   game.press("Reset")
-  expect("Reset under a minute" .. at, game, NOTHING, TOO_SHORT .. " | Sell Price | Start", "no Reset")
+  expectResting("Reset under a minute" .. at, game, TOO_SHORT)
   expectEqual("the history after it" .. at, game.sessions(), "0 Stratholme 2710 5000")
 end
 
@@ -4558,14 +4759,14 @@ end
 -- What Reset tells
 
 for name, case in pairs({
-  ["saved"] = { 30 * 60, SAVED, function(game) game.lootCoins(100, 0) end },
+  ["saved"] = { 30 * 60, savedWith("2g"), function(game) game.lootCoins(100, 0) end },
   ["too short"] = { 59, TOO_SHORT, function(game) game.lootCoins(5, 0) end },
-  ["just long enough"] = { 60, SAVED, function(game) game.lootCoins(5, 0) end },
+  ["just long enough"] = { 60, savedWith("3g"), function(game) game.lootCoins(5, 0) end },
   ["too short and nothing counted"] = { 10, TOO_SHORT, function() end },
   ["no loot"] = { 20 * 60, NOTHING_COUNTED, function() end },
-  ["only loot without its price"] = { 5 * 60, SAVED, function(game) game.lootItem(SWORD) end },
+  ["only loot without its price"] = { 5 * 60, savedWith("0c"), function(game) game.lootItem(SWORD) end },
   ["only hidden loot"] = { 5 * 60, NOTHING_COUNTED, function(game) game.fire("CHAT_MSG_LOOT", HIDDEN) end },
-  ["less than 1 copper per hour"] = { 8 * 3600, SAVED, function(game) game.lootCoins(0, 4) end },
+  ["less than 1 copper per hour"] = { 8 * 3600, savedWith("0c"), function(game) game.lootCoins(0, 4) end },
 }) do
   local game = newGame(nil, 1000, "login")
   game.type("")
@@ -4574,9 +4775,19 @@ for name, case in pairs({
   case[3](game)
   game.pass(case[1])
   game.press("Reset")
-  expect("Reset tells: " .. name, game, NOTHING, case[2] .. " | Sell Price | Start", "no Reset")
-  expectEqual("Reset tells: " .. name .. ", whether it is in the history", game.history() ~= "", case[2] == SAVED)
+  expectEqual("Reset tells: " .. name .. ", motion", game.motion(), "the words come")
+  game.pass(1)
+  expectResting("Reset tells: " .. name, game, case[2])
+  expectEqual("Reset tells: " .. name .. ", whether it is in the history", game.history() ~= "",
+    case[2]:find("^Session saved") ~= nil)
   expectEqual("Reset tells: " .. name .. ", size and places", game.layout(), layout)
+  -- The same in both forms, at once and without motion. Only the click on Reset lets the words come softly.
+  for _, word in ipairs({ "Minimize", "Maximize" }) do
+    game.clickArrow(word)
+    expectEqual("Reset tells: " .. name .. ", " .. word, game.told() .. game.motion(), case[2])
+  end
+  game.press("Start")
+  expectEqual("Reset tells: " .. name .. ", motion at Start", game.motion(), "")
 end
 
 -- "The same loot with and without auction prices": Reset tells the same and saves the same row each time.
@@ -4585,13 +4796,13 @@ for name, case in pairs({
   -- on, a line without auction prices and one with them, how many of it, and how much more all are by these prices
   ["only loot that no vendor buys"] = { 20 * 60, function(game)
     for _ = 1, 3 do game.lootItem(CLOTH) end
-  end, SAVED, "1200 0", { "0 - 1 " .. CLOTH_PART, "0 10000 1 " .. CLOTH_PART, 3 }, "30000" },
-  ["only loot that no vendor buys, just long enough"] = { 60, function(game) game.lootItem(CLOTH) end, SAVED, "60 0",
-    { "0 - 1 " .. CLOTH_PART, "0 10000 1 " .. CLOTH_PART, 1 }, "10000" },
-  ["only loot without its price"] = { 5 * 60, function(game) game.lootItem(SWORD) end, SAVED, "300 0 incomplete",
-    { "? - 1 " .. SWORD_PART, "? - 1 " .. SWORD_PART, 1 }, "0" },
-  ["less than 1 copper per hour"] = { 8 * 3600, function(game) game.lootCoins(0, 4) end, SAVED, "28800 4",
-    { "4", "4", 1 }, "0" },
+  end, savedWith("0c"), "1200 0", { "0 - 1 " .. CLOTH_PART, "0 10000 1 " .. CLOTH_PART, 3 }, "30000" },
+  ["only loot that no vendor buys, just long enough"] = { 60, function(game) game.lootItem(CLOTH) end,
+    savedWith("0c"), "60 0", { "0 - 1 " .. CLOTH_PART, "0 10000 1 " .. CLOTH_PART, 1 }, "10000" },
+  ["only loot without its price"] = { 5 * 60, function(game) game.lootItem(SWORD) end,
+    savedWith("0c"), "300 0 incomplete", { "? - 1 " .. SWORD_PART, "? - 1 " .. SWORD_PART, 1 }, "0" },
+  ["less than 1 copper per hour"] = { 8 * 3600, function(game) game.lootCoins(0, 4) end,
+    savedWith("0c"), "28800 4", { "4", "4", 1 }, "0" },
   ["too short with loot that no vendor buys"] = { 59, function(game) game.lootItem(CLOTH) end, TOO_SHORT },
   ["no loot"] = { 20 * 60, function() end, NOTHING_COUNTED },
 }) do
@@ -4609,7 +4820,7 @@ for name, case in pairs({
     loot(game)
     game.pass(seconds)
     game.press("Reset")
-    expectEqual("what Reset tells" .. at, game.words(), told .. " | Sell Price | Start")
+    expectEqual("what Reset tells" .. at, game.told(), told)
     expectEqual("the history" .. at, game.history(), row and TUESDAY .. " Duskwood Anna " .. row or "")
     expectEqual("the session" .. at, game.session(), nil)
     if row then
@@ -4629,7 +4840,7 @@ do -- "Damaged list and only loot that no vendor buys"
   saved.character.session.lines = { 5, "text" }
   game = newGame(saved, 1000, "login")
   game.press("Reset")
-  expectEqual("a damaged list, what Reset tells", game.words(), NOTHING_COUNTED .. " | Sell Price | Start")
+  expectEqual("a damaged list, what Reset tells", game.told(), NOTHING_COUNTED)
   expectEqual("a damaged list, the history", game.history(), "")
 end
 
@@ -4639,7 +4850,7 @@ do -- An item that no vendor buys has waited until the login, and its line is co
   local game = newGame(saved, 1000, "login", nil, { [CLOTH] = 0 })
   expectEqual("left waiting, what waits after the login", next(game.session().waiting), nil)
   game.press("Reset")
-  expectEqual("left waiting, what Reset tells", game.words(), SAVED .. " | Sell Price | Start")
+  expectEqual("left waiting, what Reset tells", game.told(), savedWith("0c"))
   expectEqual("left waiting, the history", game.history(), TUESDAY .. " Westfall Anna 1200 0")
   expectEqual("left waiting, its lines", game.lines(1), TUESDAY .. " 0 - 1 " .. CLOTH_PART)
 end
@@ -4649,7 +4860,7 @@ do
   game.shareCoins(2)
   game.wait(20)
   game.press("Reset")
-  expect("a share in a session that is too short", game, NOTHING, TOO_SHORT .. " | Sell Price | Start", "no Reset")
+  expectResting("a share in a session that is too short", game, TOO_SHORT)
 end
 
 for name, makeNote in pairs({
@@ -4661,10 +4872,10 @@ for name, makeNote in pairs({
   makeNote(game)
   expectEqual("the session's own note", game.words(), name .. " | Sell Price | Pause")
   game.press("Reset")
-  expectEqual("Reset after: " .. name, game.words(), SAVED .. " | Sell Price | Start")
+  expectEqual("Reset after: " .. name, game.words(), RESTING_WORDS)
   game.press("Start")
-  expect("Start after: " .. name, game, "-- | 00:00:00 | 0c | 0c | 0c", FIRST_MINUTE .. " | Sell Price | Pause",
-    "light")
+  expect("Start after: " .. name, game, "First minute | 00:00:00 | 0c | 0c | 0c",
+    FIRST_MINUTE .. " | Sell Price | Pause", "light")
   game.lootCoins(10, 0)
   game.wait(60)
   expect("the next session after: " .. name, game, "6g | 00:01:00 | 10s | 0c | 10s", " | Sell Price | Pause", "light")
@@ -4682,13 +4893,14 @@ do
     ["a loading screen"] = function() game.fire("PLAYER_ENTERING_WORLD", false, false) end,
   }) do
     change()
-    expectEqual("what Reset told, after " .. name, game.words(), SAVED .. " | Sell Price | Start")
+    expectEqual("what Reset told, after " .. name, game.told(),
+      savedWith(game.isColorblind and "1 gold 20 silver" or "1g 20s"))
   end
 
   local saved = game.leave()
   for _, arrival in ipairs({ "reload", "login" }) do
     local later = newGame(saved, 1000, arrival)
-    expect("what Reset told, after a " .. arrival, later, NOTHING, " | Sell Price | Start", "no Reset")
+    expectResting("what Reset told, after a " .. arrival, later, NO_SESSION)
   end
   game.press("Start")
   expectEqual("what Reset told, after Start", game.words(), FIRST_MINUTE .. " | Sell Price | Pause")
@@ -4713,7 +4925,7 @@ do
   expectEqual("pointing at Reset while paused", game.tooltip(), EXPLANATION)
   game.press("Reset")
   expectEqual("the tooltip after the click", game.tooltip(), "")
-  expectEqual("what Reset told under the mouse", game.words(), TOO_SHORT .. " | Sell Price | Start")
+  expectEqual("what Reset told under the mouse", game.told(), TOO_SHORT)
 
   game.press("Start")
   game.pointAtReset()
@@ -4893,16 +5105,17 @@ do -- "Small tracker": the mouse moves across its line "Auction", and the toolti
   game.press("Reset")
   game.clickArrow("Minimize")
   game.pointAt("window")
-  expectEqual("small without a session", game.tooltip(), BELOW .. "No session" .. white(SAVED))
+  expectEqual("small without a session", game.tooltip(), "")
   game = pointAtSmall({ market = sellAll, character = switchedOn() }, 1000, "login")
-  expectEqual("small, no session was started", game.tooltip(), BELOW .. "No session")
+  expectEqual("small, no session was started", game.tooltip(), "")
 end
 
 -- What happens while the player points at it
 do
   local game = pointAtSmall(nil, 1000, "login", nil, { [CLOTH] = 13 })
-  expectEqual("no session", game.tooltip(), BELOW .. "No session")
+  expectEqual("no session", game.tooltip(), "") -- the window says it all
   game.clickPlay()
+  game.pointAt("window") -- the mouse comes back from the button
   local function expectLines(name, total, coins, items, ...)
     expectTooltip(name, game, ("%sTotal: %s\nCoins: %s (gold)\nItems: %s (gold)"):format(BELOW, total, coins, items)
       .. (... and "\n" .. white(...) or ""))
@@ -4929,9 +5142,9 @@ do
   expectLines("paused", "22 silver", "5 silver", "17 silver", INCOMPLETE, GROUP_SHARE)
 end
 
--- What Reset did, until the next Start or login
-for sentence, act in pairs({
-  [SAVED] = function(game) game.lootCoins(100, 0) game.pass(60) end,
+-- What Reset did stands in the window, until the next Start or login
+for told, act in pairs({
+  [savedWith("60g")] = function(game) game.lootCoins(100, 0) game.pass(60) end,
   [TOO_SHORT] = function(game) game.pass(59) end,
   [NOTHING_COUNTED] = function(game) game.pass(60) end,
 }) do
@@ -4942,21 +5155,24 @@ for sentence, act in pairs({
   game.press("Reset")
   game.clickArrow("Minimize")
   game.pointAt("window")
-  expectEqual("after Reset", game.tooltip(), BELOW .. "No session" .. white(sentence))
+  expectEqual("after Reset", game.told() .. game.tooltip(), told)
   game.clickPlay()
+  game.pointAt("window")
   expectTooltip("after Reset and Start", game,
     BELOW .. "Total: 0c\nCoins: 0c (gold)\nItems: 0c (gold)\n" .. white(FIRST_MINUTE))
 end
 do
   local game = pointAtSmall(nil, 1000, "login", KOREAN)
   expectEqual("no session where only coins count", game.tooltip(), BELOW .. "No session" .. white(ONLY_COINS))
+  game.updateTooltip()
+  expectEqual("the same a moment later", game.tooltip(), BELOW .. "No session" .. white(ONLY_COINS))
   game.clickPlay()
   game.clickArrow("Maximize")
   game.press("Reset")
   game.clickArrow("Minimize")
   game.pointAt("window")
   expectEqual("after Reset where only coins count", game.tooltip(),
-    BELOW .. "No session" .. white(TOO_SHORT, ONLY_COINS))
+    BELOW .. "Not saved" .. white(ONLY_COINS))
 end
 
 -- Below the window, or above it if its middle is in the lower half of the screen, which is 900 high
@@ -5163,11 +5379,17 @@ for _, scale in ipairs({ 1, 2 }) do
   game.type("")
 
   -- "On the number": wherever the mouse is on line or row, in every state
-  local function expectAnswers(state)
-    for _, case in ipairs({
-      { "word", 0, LINE }, { "sum", 0, LINE }, { "line", 0.1 - HALF, LINE }, { "line", HALF - 0.1, LINE },
+  -- hasLine: false while there is no number, and no line below it. Then nothing answers in its place.
+  local function expectAnswers(state, hasLine)
+    local places = {
       { "row name", 0, ROW }, { "row copper", 0, ROW }, { "row", 0.1 - HALF, ROW }, { "row", HALF - 0.1, ROW },
-    }) do
+    }
+    for _, case in ipairs(hasLine and {
+      { "word", 0, LINE }, { "sum", 0, LINE }, { "line", 0.1 - HALF, LINE }, { "line", HALF - 0.1, LINE },
+    } or {}) do
+      table.insert(places, case)
+    end
+    for _, case in ipairs(places) do
       local place, right, strip = unpack(case)
       local name = ("%s, %g right of %s%s"):format(state, right, place, at)
       game.moveTo(place, right)
@@ -5176,26 +5398,30 @@ for _, scale in ipairs({ 1, 2 }) do
       expectEqual("what it covers, " .. name, game.lookAtTooltip(), "beside")
       expectEqual("a click or a drag, " .. name, game.reachesWindow(), true)
     end
-    for _, case in ipairs({ { "line", -HALF - 0.1 }, { "row", HALF + 0.1 }, { "clock", 0 }, { "Total", 0 } }) do
+    for _, case in ipairs({
+      { "room of the line", hasLine and -HALF - 0.1 or 0 }, { "row", HALF + 0.1 }, { "Total", 0 },
+    }) do
       game.moveTo(unpack(case))
       expectEqual(("beside it, %s, %s%s"):format(state, case[1], at), game.strips() .. game.tooltip(), "")
     end
   end
-  expectAnswers("no session")
+  expectAnswers("no session", false)
   game.press("Start")
   game.lootItem(CLOTH, 2)
-  expectAnswers("first minute")
+  expectAnswers("first minute", false)
   game.wait(60)
-  expectAnswers("running")
+  expectAnswers("running", true)
+  game.moveTo("clock")
+  expectEqual("on the time" .. at, game.strips() .. game.tooltip(), "")
   game.prices[SWORD] = nil
   game.lootItem(SWORD)
   game.wait(1)
   expectEqual("a price is missing" .. at, game.signs(), "light, dimmed")
-  expectAnswers("loading")
+  expectAnswers("loading", true)
   game.press("Pause")
-  expectAnswers("paused")
+  expectAnswers("paused", true)
   game.press("Reset")
-  expectAnswers("after Reset")
+  expectAnswers("after Reset", false)
   expectEqual("sounds" .. at, table.concat(game.sounds, " "), "on on off off") -- none of them for pointing
 end
 
@@ -5379,9 +5605,9 @@ do -- "The first five minutes", with hidden loot and a share in them
     expect(name, game, ("%s | %s | %s | 0c | %s"):format(perHour, time, copper, copper),
       sentence .. " | Sell Price | Pause", "light")
   end
-  expectNote("at the door", "--", "00:00:00", "0c", LAST_SAVED)
+  expectNote("at the door", "First minute", "00:00:00", "0c", LAST_SAVED)
   game.wait(59)
-  expectNote("the first minute", "--", "00:00:59", "0c", LAST_SAVED)
+  expectNote("the first minute", "First minute", "00:00:59", "0c", LAST_SAVED)
   game.wait(61)
   expectNote("after a minute", "0c", "00:02:00", "0c", LAST_SAVED)
   game.shareCoins(2)
@@ -5444,7 +5670,7 @@ do -- A pause keeps the sentence, whatever time passes in it. Reset and the next
   game.press("Resume")
   expectEqual("the sentence after a pause", game.words(), LAST_SAVED .. " | Sell Price | Pause")
   game.press("Reset")
-  expectEqual("Reset within the five minutes", game.words(), SAVED .. " | Sell Price | Start")
+  expectResting("Reset within the five minutes", game, savedWith("60s"))
   game.press("Start")
   expectEqual("the Start after it", game.words(), FIRST_MINUTE .. " | Sell Price | Pause")
 end
@@ -5459,20 +5685,20 @@ end
 
 do -- "Nothing looted on the way", and then after a session that was saved
   local game = enterScholomance("large", 0)
-  expectEqual("nothing to save", game.words(), NOTHING_COUNTED .. " | Sell Price | Pause")
+  expectEqual("nothing to save", game.words(), NOTHING_TO_SAVE .. " | Sell Price | Pause")
   passSlowly(game, 5)
   expectEqual("nothing to save, chat", #game.chat, 0)
   expectEqual("nothing to save, sessions", game.sessions(), " | 0 Scholomance 5 0")
   game.shareCoins(2)
   game.wait(294)
-  expectEqual("nothing to save, 299 seconds", game.words(), NOTHING_COUNTED .. " | Sell Price | Pause")
+  expectEqual("nothing to save, 299 seconds", game.words(), NOTHING_TO_SAVE .. " | Sell Price | Pause")
   game.wait(1)
   expectEqual("nothing to save, five minutes", game.words(), GROUP_SHARE .. " | Sell Price | Pause")
 
   game = enterScholomance("large")
   game.pass(120)
   game.goTo(STRATHOLME)
-  expectEqual("nothing to save after a session that was", game.words(), NOTHING_COUNTED .. " | Sell Price | Pause")
+  expectEqual("nothing to save after a session that was", game.words(), NOTHING_TO_SAVE .. " | Sell Price | Pause")
   expectEqual("nothing to save after a session that was, chat", #game.chat, 1)
   game.press("Reset")
   game.press("Start")
@@ -5484,7 +5710,7 @@ do -- "Nothing looted on the way", and then after a session that was saved
   game = enterScholomance("small", 0)
   game.pointAt("window")
   expectTooltip("nothing to save, small", game, BELOW .. "Total: 0c\nCoins: 0c (gold)\nItems: 0c (gold)\n"
-    .. white(NOTHING_COUNTED, FIRST_MINUTE))
+    .. white(NOTHING_TO_SAVE, FIRST_MINUTE))
 
   game = startAt(STRATHOLME, "large")
   game.set("scale", 2)
@@ -5492,7 +5718,7 @@ do -- "Nothing looted on the way", and then after a session that was saved
   local size = game.size()
   arriveAt(SCHOLOMANCE, game)
   expectEqual("nothing to save, the size at the largest Text Size", game.size() .. " " .. game.words(),
-    size .. " " .. NOTHING_COUNTED .. " | Sell Price | Pause")
+    size .. " " .. NOTHING_TO_SAVE .. " | Sell Price | Pause")
 end
 
 -- "Paused in another dungeon", in both forms. The click is that on the button of the form.
@@ -5567,10 +5793,10 @@ for _, form in ipairs({ "large", "small" }) do -- "Paused on the way to another 
       expectEqual("a click there, size" .. at, game.size(), size)
       expectEqual("a click there, listens to" .. at, game.zoneEvents(), "PLAYER_LEAVING_WORLD ZONE_CHANGED_NEW_AREA")
       if form == "small" then
-        expectEqual("a click there, small" .. at, game.small(), "-- | 00:00:00 | pause | light")
+        expectEqual("a click there, small" .. at, game.small(), "First minute | 00:00:00 | pause | light")
       else
-        expect("a click there" .. at, game, "-- | 00:00:00 | 0c | 0c | 0c", LAST_SAVED .. " | Sell Price | Pause",
-          "light")
+        expect("a click there" .. at, game, "First minute | 00:00:00 | 0c | 0c | 0c",
+          LAST_SAVED .. " | Sell Price | Pause", "light")
       end
       passSlowly(game, 10)
       game.lootCoins(3, 0)
@@ -5668,12 +5894,12 @@ for _, form in ipairs({ "large", "small" }) do
   expectEqual("nothing to save, sounds", table.concat(game.sounds, " ", sounds + 1), "on")
   expectEqual("nothing to save, chat", #game.chat, 0)
   clickMain(game, form, "Pause")
-  expectPaused("nothing to save, the new session", game, form, 0, "Resume", NOTHING_COUNTED, FIRST_MINUTE)
+  expectPaused("nothing to save, the new session", game, form, 0, "Resume", NOTHING_TO_SAVE, FIRST_MINUTE)
   clickMain(game, form, "Resume")
   game.lootCoins(5, 0)
   game.pass(60)
   clickMain(game, form, "Pause")
-  expectPaused("nothing to save, after a minute", game, form, 5, "Resume", NOTHING_COUNTED)
+  expectPaused("nothing to save, after a minute", game, form, 5, "Resume", NOTHING_TO_SAVE)
   game.goTo(standIns.places.CORE)
   expectPaused("nothing to save, then a third dungeon", game, form, 5, "Start", START_SAVES)
 
@@ -5703,7 +5929,7 @@ do -- The size at the largest Text Size, and Reset where the button says "Start"
   expectEqual("the size with the sentence", game.size() .. " " .. game.words(),
     size .. " " .. START_SAVES .. " | Sell Price | Start")
   game.press("Reset")
-  expectEqual("Reset in another dungeon", game.words(), SAVED .. " | Sell Price | Start")
+  expectResting("Reset in another dungeon", game, savedWith("10s"))
   expectEqual("Reset in another dungeon, sessions", game.sessions(), "0 Stratholme 1800 500")
   game.press("Start")
   expectEqual("Start after it", game.words(), FIRST_MINUTE .. " | Sell Price | Pause")
@@ -5843,7 +6069,7 @@ do
       expectEqual("the window with a damaged history is open" .. at, game.GoblinHubGoldHistory:IsVisible(), true)
       game.press("History") -- closed again: how a new row lights up there is in tests/history_test.lua
       game.press("Reset")
-      expect("Reset with a damaged history" .. at, game, NOTHING, SAVED .. " | Sell Price | Start", "no Reset")
+      expectResting("Reset with a damaged history" .. at, game, savedWith("4g 82s"))
       local all = case[2] == "" and NEW or NEW .. ", " .. case[2]
       expectEqual("a damaged history after Reset" .. at, game.history(), all)
       expectEqual("a damaged history after the next login" .. at, newGame(game.leave(), 5, "login").history(), all)

@@ -683,7 +683,7 @@ local function newGame(options)
 
   -- The tracker: number, the line "Auction", Coins, Items, Total, the note, then "pale" if they are
   function game.readTracker()
-    local parts = { tracker.number.text, readSecondLine(tracker) }
+    local parts = { standIns.readWords(tracker) or tracker.number.text, readSecondLine(tracker) }
     for _, object in ipairs(created) do
       if rawget(object, "columns") and object.parent == tracker.body and object:IsShown() then
         table.insert(parts, object.gold.text .. object.silver.text .. object.copper.text)
@@ -1455,7 +1455,7 @@ for _, hasTSM in ipairs({ false, true }) do
   -- "Reset that saves nothing"
   game.press("Reset")
   expectState("reset that saves nothing" .. at, game, sums("--") .. " |  | no light", NO_SESSION, "")
-  expectEqual("the tracker after it" .. at, game.readTracker():match("[^|]+$"), " Not saved: under one minute.")
+  expectEqual("the tracker after it" .. at, game.readTracker():match("^[^|]+"), "Not saved / It was under one minute. ")
   expectEqual("the button after it" .. at, game.button(), "Down, gold, moved by 1, framed")
 
   -- "Reset that saves": the same lines, now those of the saved session
@@ -1530,7 +1530,7 @@ for _, hasTSM in ipairs({ false, true }) do
     if isPriceMissing then game.loot(SILK) end
     game.pass(598)
     game.press("Reset")
-    expectEqual("what Reset tells" .. at, game.readTracker():match("[^|]+$"), " Saved to the history.")
+    expectEqual("what Reset tells" .. at, game.readTracker():match("^[^|]+"), "Session saved / 0c per hour ")
     game.openHistory()
     game.openSaved(1)
     expectState("loot that no vendor buys" .. at, game, "0c | " .. (hasTSM and "Auction 60s | " or "")

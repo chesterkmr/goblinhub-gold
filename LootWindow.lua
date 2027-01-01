@@ -528,6 +528,7 @@ local function draw()
   isOutdated, listedCount = false, lineCount
   readLines()
 
+  window.hasSecondLine = hasSecond
   secondLine:SetShown(hasSecond)
   lineArea:SetShown(hasSecond)
   vendorHead:SetText(hasSecond and BATTLE_PET_SOURCE_3 or SELL_PRICE)

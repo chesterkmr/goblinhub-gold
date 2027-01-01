@@ -24,6 +24,8 @@ local findAll, measure = spacing.findAll, spacing.measure
 --   openLoot(entry): the list of loot opens anew with this entry, nil for the session of the gold tracker
 --   lootCoins(): the running session gets 5 copper
 --   enter(name): the character goes into this dungeon, or out of it for nil
+--   drawWords(pair, top, bottom, room, right): as ns.drawWords, in the field plain, a window with nothing else in it
+--   getMoneyString(copper): as the client writes it here
 --   has24Hours: how the clock of the game is set, for a test to change before openLoot
 -- } and in the fields tracker, history and loot the three windows.
 -- isPlain: true for a game in which the tracker does not know its two notes about another dungeon
@@ -212,6 +214,9 @@ local function newGame(language, isPlain)
     fire("ZONE_CHANGED_NEW_AREA")
   end
   function game.press(button) button.scripts.OnClick(button, "LeftButton", false) end
+  game.plain = standIns.openPlain(ns, 2000, 600)
+  function game.drawWords(...) ns.drawWords(game.plain, ...) end
+  function game.getMoneyString(copper) return getMoneyString(copper, true) end
   return game
 end
 
@@ -222,6 +227,7 @@ local function describeLoot(game, window)
   parts.add(window.title, "title", "the title")
   parts.add(window.closeButton, "corner", "the X of the window", nil, { margin = 4, sideMargin = 4 }) -- clear margins
   parts.add(window.number, "number", "the number", nil, { isCentered = true })
+  spacing.addWords(parts, window)
   parts.known[window.light] = true
   local second = window.secondLine
   parts.add(second.name, "secondWord", '"Auction" below the number', second)
@@ -242,6 +248,7 @@ local function describeLoot(game, window)
   spacing.addZone(parts, zone, "the session")
   parts.add(vendorHead, "head", "the head of the first values", "heads")
   parts.add(secondHead, "head", "the head of the second values", "heads")
+  parts.secondHead = secondHead
   local newButton = findAll(game, function(object)
     return object.frameType == "Button" and object.parent == content
   end)[1]
@@ -295,6 +302,104 @@ local WINDOW_SIZES = {
   gigantic = { { "401 352", "401 122" }, { "422 418", "422 152" } },
 }
 
+-- Where the words in the place of the number stand in the gold tracker at 100%, in the same order, and for the large
+-- form while nothing runs: how far the middle of the first line and that of the line below it are from the upper edge
+-- of the window. In the first minute there is only the first, in the middle of the number, or of number and "Auction".
+local RESTING_PLACES = { { "62.5 83.5", "41 62" }, { "70.5 91.5", "49 70" } }
+local FIRST_MINUTE_PLACES = { "41", "49" }
+
+local function expectNear(name, actual, expected)
+  assert(math.abs(actual - expected) < 0.01, ("%s, %s: %.3f instead of %.3f"):format(name, spacing.getCaseName(),
+    actual, expected))
+end
+
+-- Returns how far the middles of the words and of what stands below them are from the upper edge of their window, nil
+-- for the second without one.
+local function findWords(window)
+  local words = window.words
+  local function findMiddle(object)
+    return object:IsVisible() and window:GetTop() - (object:GetTop() + object:GetBottom()) / 2 or nil
+  end
+  return findMiddle(words.first), findMiddle(words.sentence) or findMiddle(words.amount)
+end
+
+-- The words alone, without anything beside them: both lines together in the middle between two edges, each of them in
+-- the middle of the window, and a line that is too wide for the room smaller but whole.
+local function playWords(game)
+  local window, scale = game.plain, spacing.SCALES[case.size]
+  local words = window.words
+  local parts = spacing.newParts()
+  spacing.addWords(parts, window)
+  parts.rightMargin = 14
+  local FIRST_LINE, SECOND_LINE = 24 * scale + 2, 14 * scale + 2
+  local LONG = "Reset in the tracker ends a session and saves it here."
+  local entries = {
+    { "words alone", { words = "First minute" }, 0 },
+    { "a short sentence", { words = "No session", line = "Start one to count your gold." }, SECOND_LINE },
+    { "a sentence that wraps", { words = "No sessions yet", text = LONG, width = 200 * scale } },
+    { "a short sentence after that", { words = "Not saved", line = "Nothing was counted." }, SECOND_LINE },
+  }
+  for index, amount in ipairs(AMOUNTS) do
+    table.insert(entries, { AMOUNTS_IN_WORDS[index] .. " per hour",
+      { words = "Session saved", sum = game.getMoneyString(amount) }, SECOND_LINE })
+  end
+  -- Returns how wide the client tells this text to be, and how high its letters are.
+  local function measureText(text) return text:GetUnboundedStringWidthForText(text.text), game.getLineHeight(text) end
+
+  for _, entry in ipairs(entries) do
+    local name, pair, secondLine = unpack(entry, 1, 3)
+    case.what = name
+    game.drawWords(pair, 50, 350, 1000)
+    measure(game, window, parts, "the words")
+    local amount = words.amount
+    local second = words.sentence:IsVisible() and words.sentence or amount:IsVisible() and amount.sum
+    expectNear("letters of the words", game.getLineHeight(words.first), 18 * scale)
+    if not secondLine then
+      local lineCount, widest = game.getLines(words.sentence)
+      assert(lineCount > 1 and widest <= 200 * scale, "the long sentence does not wrap")
+      expectNear("letters of the long sentence", game.getLineHeight(second), 12 * scale)
+      secondLine = lineCount * 12 * scale
+    elseif second then
+      expectNear("letters of the second line", game.getLineHeight(second), (pair.sum and 14 or 10) * scale)
+    end
+    -- The content begins 20 below the upper edge of the window.
+    local firstMiddle, secondMiddle = findWords(window)
+    expectNear("middle of the words", firstMiddle, 20 + 200 - secondLine / 2)
+    assert((secondMiddle ~= nil) == (secondLine > 0), "a second line that should not be there, or none")
+    if secondMiddle then expectNear("middle of the line below", secondMiddle, 20 + 200 + FIRST_LINE / 2) end
+
+    -- In a room in which neither line fits
+    local room = 40 * scale
+    game.drawWords(pair, 50, 350, room)
+    case.what = name .. ", in too little room"
+    measure(game, window, parts, "the words")
+    local firstWidth, firstHeight = measureText(words.first)
+    assert(words.first.text == pair.words and firstWidth <= room + 0.01 and firstHeight < 18 * scale, "too wide")
+    if pair.line then
+      local width, height = measureText(words.sentence)
+      assert(words.sentence.text == pair.line and not words.sentence.width, "a short sentence that can be cut")
+      assert(width <= room + 0.01 and height < 10 * scale, "a short sentence that is too wide")
+    elseif pair.sum then
+      local _, sumHeight = measureText(amount.sum)
+      local _, perHourHeight = measureText(amount.perHour)
+      assert(amount.sum.text == pair.sum and amount.perHour.text == "per hour", "a part of the amount is missing")
+      expectNear("width of the amount", amount.width, room)
+      expectNear("both parts of the amount get lower alike", sumHeight / 14, perHourHeight / 12)
+      assert(sumHeight < 14 * scale, "the letters of the amount are not lower")
+    end
+    local firstAgain, secondAgain = findWords(window)
+    expectNear("middle of the smaller words", firstAgain, firstMiddle)
+    if secondAgain and not pair.text then expectNear("middle of the smaller line", secondAgain, secondMiddle) end
+
+    -- Further right, as in a window with a list
+    game.drawWords(pair, 50, 350, 1000, 7)
+    expectNear("further right", (words.first:GetLeft() + words.first:GetRight()) / 2
+      - (window.content:GetLeft() + window.content:GetRight()) / 2, 7)
+  end
+  game.drawWords(nil)
+  assert(not words:IsVisible(), "words that nobody wants")
+end
+
 local function newSession(seconds, isRunning, fields)
   local session = { activeSeconds = seconds, runningSince = isRunning and 1000 or nil, waiting = {}, coins = 0,
     items = 0, isIncomplete = false }
@@ -319,24 +424,62 @@ local function playTracker(game, plain, language)
       standIns.clickArrow(window, index == 1 and "Minimize" or "Maximize")
     end
   end
-  local function expectSizes()
-    local sizes = WINDOW_SIZES[case.size]
-    if not sizes or case.language ~= "English" or case.isColorblind then return end
+  -- Measures both forms as above. All states with words have the same size, which is that of WINDOW_SIZES, and at 100%
+  -- the words stand where they belong. places: of the words in the large and in the small form
+  local wordSizes = {} -- of both forms, without TSM and with it
+  if WINDOW_SIZES[case.size] and case.language == "English" and not case.isColorblind then
+    local without, with = unpack(WINDOW_SIZES[case.size])
+    wordSizes = { without[1], without[2], with[1], with[2] }
+  end
+  local function measureWords(what, places)
+    measureForms(what)
     for index, form in ipairs(FORMS) do
-      local size = window.width .. " " .. window.height
-      local expected = sizes[case.hasTSM and 2 or 1][index]
-      assert(size == expected, ("the %s gold tracker%s at %s: %s instead of %s"):format(form,
-        case.hasTSM and " with TSM" or "", case.size, size, expected))
+      local at = ("the %s gold tracker, %s"):format(form, spacing.getCaseName())
+      local size, sizeIndex = window.width .. " " .. window.height, index + (case.hasTSM and 2 or 0)
+      wordSizes[sizeIndex] = wordSizes[sizeIndex] or size
+      assert(size == wordSizes[sizeIndex], ("%s: %s instead of %s"):format(at, size, wordSizes[sizeIndex]))
+      if case.size == "medium" then
+        local first, second = findWords(window)
+        local place = ("%g%s"):format(first, second and (" %g"):format(second) or "")
+        assert(place == places[index], ("%s: the words at %s instead of %s"):format(at, place, places[index]))
+      end
       standIns.clickArrow(window, index == 1 and "Minimize" or "Maximize")
     end
   end
+  local function measureResting(what) measureWords(what, RESTING_PLACES[case.hasTSM and 2 or 1]) end
   local function play(what, session)
     game.playSession(session)
     measureForms(what)
   end
+  -- What Reset leaves behind, and the first minute. Each state of the window in which it says words in place of the
+  -- number
+  local function playWithoutNumber()
+    for what, session in pairs({
+      ["saved"] = newSession(3600, false, { coins = AMOUNTS[2] }),
+      ["saved, the largest amount"] = newSession(TIMES[1], false, { coins = AMOUNTS[5] }),
+      ["saved, 12,345 gold 67 silver"] = newSession(3600, false, { coins = gold(12345, 67) }),
+      ["saved, 0 copper per hour"] = newSession(3600 * 24, false, { coins = 1 }),
+      ["too short"] = newSession(59), ["nothing"] = newSession(3600),
+    }) do
+      game.playSession(session)
+      game.press(window.resetButton)
+      measureResting("no session after Reset, " .. what)
+    end
+    local place = FIRST_MINUTE_PLACES[case.hasTSM and 2 or 1]
+    for what, isRunning in pairs({ running = true, paused = false }) do
+      game.playSession(newSession(59, isRunning, { coins = AMOUNTS[2], isIncomplete = true }))
+      measureWords("the first minute, " .. what, { place, place })
+    end
+  end
 
   if not game.hasPlayed then -- only once, because the addon keeps its session until Reset
-    play("no session after a login")
+    game.playSession()
+    measureResting("no session after a login")
+    case.hasTSM = true
+    game.switchTSM(true)
+    measureResting("no session after a login")
+    case.hasTSM = nil
+    game.switchTSM(false)
   end
   for index, amount in ipairs(AMOUNTS) do
     for _, seconds in ipairs(TIMES) do
@@ -349,16 +492,14 @@ local function playTracker(game, plain, language)
   play("1,000 hours, paused and incomplete",
     newSession(1000 * 3600, false, { coins = AMOUNTS[4], items = AMOUNTS[4], isIncomplete = true }))
   play("an hour without loot", newSession(3600))
+  playWithoutNumber()
   game.press(window.resetButton)
-  play("no session after Reset")
-  expectSizes()
 
   -- With TSM: the line below the number and the row below Total, each amount once beside the same one and once beside
   -- the one from the other end of the list, and every note.
   case.hasTSM = true
   game.switchTSM(true)
-  measureForms("switched on without a session")
-  expectSizes()
+  measureResting("switched on without a session")
   for index, amount in ipairs(AMOUNTS) do
     for _, other in ipairs({ index, #AMOUNTS + 1 - index }) do
       local second = AMOUNTS[other]
@@ -376,14 +517,7 @@ local function playTracker(game, plain, language)
   -- The highest sum there can be, 200,000,000 gold, in the shortest time that has a value per hour, and one too high
   play("the highest sum", newSecondSession(60, true, 1, 2e12))
   play("a sum too high", newSecondSession(3600, false, 1, 2e12, { coins = 1, isIncomplete = true }))
-  for what, session in pairs({
-    ["saved"] = newSecondSession(3600, false, AMOUNTS[2], AMOUNTS[3]), ["too short"] = newSession(59),
-    ["nothing"] = newSession(3600), ["0 copper per hour"] = newSession(3600 * 24, false, { coins = 1 }),
-  }) do
-    game.playSession(session)
-    game.press(window.resetButton)
-    measureForms("no session after Reset, " .. what)
-  end
+  playWithoutNumber()
 
   -- The two notes about another dungeon, without TSM and with it: right behind the door, and while a session is paused
   -- there, where the button says "Start". Neither makes the window larger than it would be without them, large and
@@ -504,9 +638,9 @@ local function playLoot(game, language)
       parts, objects = describeLoot(game, window), #game.created
       spacing.expectAllKnown(game, window, parts)
     end
-    local hasSecond = window.secondLine:IsShown()
-    for _, part in ipairs(parts.firstValues) do part.isAtEnd = not hasSecond end
-    case.what = ("%s, %s hours%s"):format(what, game.has24Hours and 24 or 12, hasSecond and ", with TSM" or "")
+    -- By the head of the second column, because the line below the number says nothing about the lines in the list
+    for _, part in ipairs(parts.firstValues) do part.isAtEnd = not parts.secondHead:IsVisible() end
+    case.what = ("%s, %s hours%s"):format(what, game.has24Hours and 24 or 12, case.hasTSM and ", with TSM" or "")
     measure(game, window, parts, name, (rowCount or 0) > 10)
   end
 
@@ -553,6 +687,7 @@ local function playLoot(game, language)
   end
 
   for _, hasTSM in ipairs({ false, true }) do
+    case.hasTSM = hasTSM or nil
     game.switchTSM(hasTSM)
     for _, has24Hours in ipairs({ true, false }) do
       game.has24Hours = has24Hours
@@ -627,6 +762,7 @@ local function playLoot(game, language)
     end
   end
   game.switchTSM(false)
+  case.hasTSM = nil
   game.closeLoot()
 end
 
@@ -640,6 +776,7 @@ for _, language in ipairs(spacing.LANGUAGES) do
       end
       case = { language = language.name, size = size, isColorblind = isColorblind }
       spacing.case = case
+      playWords(game)
       playTracker(game, plain, language)
       playHistory(game, language)
       playLoot(game, language)

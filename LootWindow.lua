@@ -731,22 +731,28 @@ end)
 
 -- Opening, closing, and what the tracker tells
 
--- The button in the tracker is pressed in and the row in the history is lit while the window shows their loot.
--- isButtonIn: whether it shows that of the running session
-local function markOpener(isButtonIn)
-  ns.setLootButton(isButtonIn)
+-- The button in the tracker is pressed in while the window shows the loot of what the rows there show: that of the
+-- session that has just been saved, or, nil for nil, that of the running one or that there is none. Call this after
+-- whatever changes one of the two, also if nothing else in the window changes.
+local function markButton()
+  ns.setLootButton(window:IsVisible() and shown == ns.getEndedEntry())
+end
+
+-- And the row in the history is lit while the window shows its loot.
+local function markOpener()
+  markButton()
   ns.markLoot()
 end
 
 window:SetScript("OnShow", function()
   widths = {}
   draw()
-  markOpener(shown == nil) -- not before: the tooltip of the row asks for the edges of the window
+  markOpener() -- not before: the tooltip of the row asks for the edges of the window
 end)
 -- Also runs when the player hides the whole interface. As soon as that comes back, the game closes everything in
 -- UISpecialFrames, so the window stays closed.
 window:SetScript("OnHide", function()
-  markOpener(false)
+  markOpener()
   pointAt(nil)
   eventFrame:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
 end)
@@ -761,7 +767,7 @@ function ns.toggleLoot(opener, entry)
   end
   shown, window.opener = entry, opener -- the field is for ns.resetPlaces
   if window:IsShown() then
-    markOpener(entry == nil)
+    markOpener()
     draw()
     window:Raise()
   else
@@ -812,6 +818,7 @@ end
 -- mayWait: true if the player has clicked nothing. Then what changes in the list waits while the player reads.
 function ns.drawLoot(mayWait)
   if not window:IsVisible() then return end
+  markButton() -- Start with the loot of the saved session in the window changes nothing but this
   if isCurrent() then
     if not shown then -- nothing around a saved session changes, also if it has just lost its lines
       drawAround()
@@ -836,9 +843,12 @@ function ns.followReset(entry)
   if not window:IsVisible() then return end
   if not shown then
     shown = entry
-    markOpener(entry == nil)
+    markOpener()
     draw()
-  elseif shown.isDropped then -- perhaps only now, because the new one has a list too
+    return
+  end
+  markButton()
+  if shown.isDropped then -- perhaps only now, because the new one has a list too
     draw()
   end
 end

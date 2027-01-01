@@ -20,6 +20,9 @@ local FONT_HEIGHTS = {
 }
 
 local NOTHING_SAVED = "No sessions yet. Press Reset to end and save one."
+-- What the tracker shows after a Reset of the session that newGame gives it, and without one, as game.told says it
+local RESET, NO_SESSION = "Session saved / 3g per hour | 1g50s | 0c | 1g50s",
+  "No session / Start one to count your gold. |  |  | "
 local LEFT_OUT = "Sessions under a minute or with nothing counted aren't saved."
 -- In the tooltip of a row, the last line of each, and the notes
 local CLICK, HIDE = "<Click to show loot> (green)", "<Click to hide loot> (green)"
@@ -397,7 +400,7 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
     return game.GoblinHubGoldLoot:IsVisible() and game.GoblinHubGoldLoot.number.text or ""
   end
   function game.clickLootX() game.GoblinHubGoldLoot.closeButton.scripts.OnClick(game.GoblinHubGoldLoot.closeButton) end
-  function game.clickLoot() ns.toggleLoot(tracker) end -- as the button in front of Total
+  function game.clickLoot() ns.toggleLoot(tracker, ns.getEndedEntry()) end -- as the button in front of Total
   function game.takeSounds()
     local sounds = table.concat(game.sounds, " ")
     for index = #game.sounds, 1, -1 do game.sounds[index] = nil end
@@ -420,7 +423,20 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
   end
   -- The note line of the tracker
   function game.note() return tracker.note.text end
-  function game.told() return standIns.readWords(tracker) end -- in the place of its number
+  -- What its large form shows without a session: the words in the place of the number, Coins, Items and Total, then
+  -- "soft" if the words come softly
+  function game.told()
+    local parts = { standIns.readWords(tracker) }
+    for _, object in ipairs(created) do
+      if rawget(object, "columns") and object.parent == tracker.body and object:IsVisible() then
+        table.insert(parts, object.gold.text .. object.silver.text .. object.copper.text)
+      end
+    end
+    if tracker.words.fadeIn.isRunning then table.insert(parts, "soft") end
+    return table.concat(parts, " | ")
+  end
+  function game.clickTrackerArrow(word) standIns.clickArrow(tracker, word) end
+  function game.pointAtTracker() tracker.scripts.OnEnter(tracker) end
 
   -- The zones of the rows that light up
   function game.flashes()
@@ -792,18 +808,18 @@ do
   expectEqual("the fifth session, zones", game.zones(), "Duskwood, Westfall, Westfall, Westfall, Westfall")
   expectEqual("the fifth session lights up", game.flashes(), "Duskwood")
   expectEqual("the fifth session, size", game.size(), SIZE)
-  expectEqual("the fifth session, tracker", game.told() .. game.note(), "Session saved / 3g per hour")
+  expectEqual("the fifth session, tracker", game.told() .. game.note(), RESET .. " | soft")
   game.askToDelete(1)
   game.box.press("Delete")
   expectEqual("back to four, what is left out", game.leftOut(), LEFT_OUT)
   expectEqual("back to four, size", game.size(), SIZE)
-  expectEqual("deleted right after Reset, tracker", game.told() .. game.note(), "Session saved / 3g per hour")
+  expectEqual("deleted right after Reset, tracker", game.told() .. game.note(), NO_SESSION)
   game.press("History")
   game.press("History")
-  expectEqual("deleted and opened again, tracker", game.told() .. game.note(), "Session saved / 3g per hour")
+  expectEqual("deleted and opened again, tracker", game.told() .. game.note(), NO_SESSION)
   game.press("Start")
   expectEqual("the next Start, tracker", game.told() .. " | " .. game.note(),
-    "First minute | Your rate shows after one minute.")
+    "First minute | 0c | 0c | 0c | Your rate shows after one minute.")
   expectEqual("the next Start, what is left out", game.leftOut(), LEFT_OUT)
 end
 
@@ -954,7 +970,8 @@ do
   game.press("Reset")
   expectRows("not worth saving", game, 1)
   expectEqual("nothing lights up", game.flashes(), "")
-  expectEqual("not worth saving, tracker", game.told() .. game.note(), "Not saved / It was under one minute.")
+  expectEqual("not worth saving, tracker", game.told() .. game.note(),
+    "Not saved / It was under one minute. |  |  |  | soft")
 end
 
 do
@@ -2168,6 +2185,65 @@ do
   expectEqual("the one that stays", #entries == 1 and entries[1], first)
 end
 
+-- The tracker still shows the amounts of the session that Reset has saved, and the player deletes sessions: first one
+-- with the same place, day and amounts, which changes nothing in the tracker, then that very one, which it lets go of
+-- at once, large, small and closed, with and without the loot of that session in its window.
+for _, form in ipairs({ "large", "small", "closed" }) do
+  for _, isLootOpen in ipairs({ false, true }) do
+    local at = (", the tracker %s, the loot %s"):format(form, isLootOpen and "open" or "closed")
+    local entries = threeEntries()
+    table.insert(entries, 1, newEntry(24, "Duskwood", 1800, "Anna", 15000))
+    local twin = entries[1]
+    local game = open(entries)
+    game.press("Reset")
+    expectEqual("the saved session stands before its twin" .. at, entries[2], twin)
+    game.press("History") -- a new row lights up, which is over by then
+    game.press("History")
+    if isLootOpen then game.clickLoot() end
+    if form == "small" then game.clickTrackerArrow("Minimize") elseif form == "closed" then game.toggleTracker() end
+    local function expectTold(name, expected)
+      if form == "small" then
+        expectEqual(name .. ", small" .. at, standIns.readWords(game.GoblinHubGoldTracker),
+          (expected:match("^(.-) |")))
+        game.pointAtTracker()
+        local says = game.tooltip()
+        expectEqual(name .. ", the tooltip" .. at, says:match("Session saved.*") or says, expected == NO_SESSION and ""
+          or "Session saved\nTotal: 1g 50s (gold)\nCoins: 1g 50s (gold)\nItems: 0c (gold)")
+        game.clickTrackerArrow("Maximize")
+      elseif form == "closed" then
+        game.toggleTracker()
+      end
+      expectEqual(name .. at, game.told(), expected)
+      if form == "small" then game.clickTrackerArrow("Minimize") elseif form == "closed" then game.toggleTracker() end
+    end
+    game.takeSounds()
+    game.askToDelete(2)
+    game.box.press("Delete")
+    expectEqual("the twin is gone" .. at, zonesIn(entries), "Duskwood, Felwood, Westfall, Tanaris")
+    expectEqual("the loot after the twin is gone" .. at, game.loot(), isLootOpen and "1g 50s" or "")
+    game.askToDelete(3)
+    game.box.press("Delete")
+    expectEqual("no sound of a deletion" .. at, game.takeSounds(), "")
+    expectTold("after others were deleted", RESET .. (form == "large" and " | soft" or ""))
+
+    if form == "small" then game.pointAtTracker() end
+    game.takeSounds()
+    game.askToDelete(1)
+    game.box.press("Delete")
+    expectEqual("the session is gone" .. at, zonesIn(entries), "Felwood, Tanaris")
+    expectEqual("its loot is closed" .. at, game.loot(), "")
+    expectEqual("no sound of that" .. at, game.takeSounds(), "")
+    if form == "small" then
+      game.updateTooltip()
+      expectEqual("the tooltip goes" .. at, game.tooltip(), "")
+    end
+    expectTold("after it was deleted", NO_SESSION)
+    game.askToDelete(1)
+    game.box.press("Delete")
+    expectTold("after one more was deleted", NO_SESSION)
+  end
+end
+
 -- The place in the list. The deleted entry is the widest one, so the window gets narrower too.
 -- row: where the deleted entry stands. distance: from the top of the list, in rows.
 for _, case in ipairs({
@@ -2298,7 +2374,8 @@ for _, isFirst in ipairs({ true, false }) do -- Reset with the history open
   })
   game.press("Reset")
   local at = isFirst and ", the first session" or ""
-  expectEqual("0 copper at Reset, tracker" .. at, game.told() .. game.note(), "Session saved / 0c per hour")
+  expectEqual("0 copper at Reset, tracker" .. at, game.told() .. game.note(),
+    "Session saved / 0c per hour | 0c | 0c | 0c | soft")
   expectEqual("0 copper at Reset, best session" .. at, game.best(), "0c | Duskwood | 12/24/26 00:30:00 Anna")
   expectEqual("0 copper at Reset, rows" .. at, game.rows(), "Duskwood |  | 0c | 12/24/26 00:30:00 Anna | gold 3%"
     .. (isFirst and "" or "\n" .. getZeroRows("gold")))

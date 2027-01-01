@@ -5,7 +5,8 @@
 -- Reset saves the session to the history, and so does another dungeon, where a new one begins, at once or, if the
 -- session is paused, with a click. Also decides when looted items get a second price from TSM.lua, and shows the second
 -- value that comes of it in a line below the number and a row below Total. The button in front of Total opens the list
--- of the loot, whose window is in LootWindow.lua.
+-- of the loot, whose window is in LootWindow.lua. After a Reset that saved, the rows keep the amounts of that session
+-- in gray until the next Start.
 -- In this order: the amounts, then the second value and the lines, then the drawing, then the window with the list. So
 -- an error in a line costs what stands behind it, and never an amount.
 
@@ -173,7 +174,7 @@ do -- so that the names in here are not in the way of the rest of the file
   end
   draw()
 
-  -- isListOpen: whether the window shows the list of the running session, or that there is none
+  -- isListOpen: whether the window shows the loot of what the rows show, or that there is no session
   function ns.setLootButton(isListOpen)
     isOpen = isListOpen
     draw()
@@ -187,7 +188,8 @@ do -- so that the names in here are not in the way of the rest of the file
   listButton:SetScript("OnHide", function() point(false) end)
   listButton:SetScript("OnMouseDown", function(_, mouseButton) draw(mouseButton == "LeftButton") end)
   listButton:SetScript("OnMouseUp", function() draw() end)
-  listButton:SetScript("OnClick", function() ns.toggleLoot(tracker) end) -- from LootWindow.lua, which loads later
+  -- toggleLoot is from LootWindow.lua, which loads later.
+  listButton:SetScript("OnClick", function() ns.toggleLoot(tracker, ns.getEndedEntry()) end)
   ns.addTooltip(listButton, hangOnTracker, function()
     GameTooltip_SetTitle(GameTooltip, ns.LOOT_TITLE)
     GameTooltip_AddNormalLine(GameTooltip, "The loot counted in this session, and when you got it.")
@@ -217,12 +219,23 @@ function ns.getGoldSession()
   return session, lineCount
 end
 
--- Returns coins, items, Total and the second value of the session, nil for each that is "--", and nothing without one.
+-- Returns the entry of the history whose amounts the rows show, because Reset has just saved it. Nil in a session,
+-- after a login, and if that session was not saved or the player has deleted it.
+function ns.getEndedEntry()
+  local ended = tracker.ended
+  return not session and ended and ended.entry or nil
+end
+
+-- Returns coins, items, Total and the second value of what the rows show, nil for each that is "--": of the session, or
+-- of the one that Reset has just saved. Nothing without either.
 local function getAmounts()
-  if not session then return end
-  local coinsAmount, itemsAmount = session.coins, session.items
-  if reader.onlyCoins then return coinsAmount, nil, coinsAmount, coinsAmount end
-  return coinsAmount, itemsAmount, coinsAmount + itemsAmount, ns.getSecondSum(session)
+  local entry = ns.getEndedEntry()
+  if not session and not entry then return end
+  local from = session or tracker.ended
+  -- By the entry, because that has none if it was saved without one. History and list go by it too.
+  local second = ns.getSecondSum(session or entry)
+  if reader.onlyCoins then return from.coins, nil, from.coins, (session or second) and from.coins end
+  return from.coins, from.items, from.coins + from.items, second
 end
 
 -- Returns the second value per hour, nil for "--".
@@ -293,10 +306,8 @@ end
 
 -- Drawing
 
--- What Reset has left behind: { entry = that of the history } or { why = the reason why nothing was saved }, nil once
--- the player presses Start. In no saved table, so it is gone after a reload.
-local ended
--- The note about what became of the last session, if this one has begun in another dungeon. In no saved table either.
+-- The note about what became of the last session, if this one has begun in another dungeon. In no saved table, so it is
+-- gone after a reload.
 local lastNote
 
 local shownTens, showsLoading -- what the last drawing went by: the tens of the counted seconds, the loading note
@@ -329,6 +340,7 @@ end
 -- Returns the words that stand in the place of the number while there is none, as ns.drawWords takes them.
 local function getWords()
   if session then return IN_FIRST_MINUTE end
+  local ended = tracker.ended
   if not ended then return WITHOUT_SESSION end
   local entry = ended.entry
   if not entry then return { words = ns.NOT_SAVED, line = ended.why } end
@@ -357,16 +369,18 @@ local function drawAmounts(now)
   local perHour = session and ns.getPerHour(session, now)
   ns.drawNumber(tracker, perHour and GetMoneyString(perHour, true), getWords())
   local coinsAmount, itemsAmount, total, second = getAmounts()
-  if session then -- without one the rows rest, see draw
+  if total then -- without any amount the rows are empty, see draw
     ns.setAmount(coins.row, coinsAmount)
     ns.setAmount(items.row, itemsAmount)
     ns.setAmount(totalRow, total)
+  end
+  if session then -- what rests has an alpha of its own, see ns.restRow
     for _, text in ipairs(dimmedWhileLoading) do
       text:SetAlpha(showsLoading and sizes.LOADING_ALPHA or 1)
     end
   end
 
-  local shares = ns.getShares({ coinsAmount or 0, itemsAmount or 0 })
+  local shares = ns.getShares({ session and coinsAmount or 0, session and itemsAmount or 0 })
   coins.bar:SetValue(shares[1], Enum.StatusBarInterpolation.ExponentialEaseOut)
   -- The bar of the coins covers its left part.
   items.bar:SetValue(shares[1] + shares[2], Enum.StatusBarInterpolation.ExponentialEaseOut)
@@ -386,7 +400,7 @@ local function drawAmounts(now)
     local secondPerHour = getSecondPerHour(now)
     ns.fillSecondLine(secondLine, secondPerHour and GetMoneyString(secondPerHour, true) or ns.NO_VALUE)
   end
-  if showsSecond and session then
+  if showsSecond and total then
     ns.setAmount(secondRow, second)
   end
 end
@@ -420,7 +434,7 @@ local function draw()
 
   for _, row in ipairs({ coins.row, items.row, totalRow, secondRow }) do
     ns.restRow(row, not session)
-    if not session then
+    if not session and not ns.getEndedEntry() then
       ns.clearRow(row)
     end
   end
@@ -645,7 +659,7 @@ end
 -- isClick: true if the player has clicked "Start" in a paused session, left out at the door
 local function split(now, name, kind, isClick)
   local entry, reason, finished = finish(now, ns.startSession(now, GetServerTime(), name, kind))
-  ended, lastNote = nil, entry and ns.LAST_SAVED or ns.AFTER_RESET[reason]
+  lastNote = entry and ns.LAST_SAVED or ns.AFTER_RESET[reason]
   if isClick then
     PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
   end
@@ -690,7 +704,8 @@ local function startOrPause()
   if not session then
     session = ns.startSession(now, GetServerTime(), ns.getZone())
     GoblinHubGoldCharacterDB.session = session
-    ended, lastNote = nil, nil
+    ns.forgetEnd(tracker)
+    lastNote = nil
   elseif session.runningSince then
     ns.pauseSession(session, now)
   else
@@ -713,7 +728,9 @@ tracker.playButton:SetScript("OnClick", startOrPause)
 
 resetButton:SetScript("OnClick", function()
   local entry, reason, finished = finish(GetTime())
-  ended = { entry = entry, why = ns.WHY_NOT_SAVED[reason] }
+  -- Numbers and not the session itself, so that nothing can change them any more.
+  ns.keepEnd(tracker, entry and { entry = entry, coins = finished.coins, items = finished.items }
+    or { why = ns.WHY_NOT_SAVED[reason] })
   PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
   listen()
   draw()
@@ -721,6 +738,15 @@ resetButton:SetScript("OnClick", function()
   completeEntry(entry, finished)
   ns.followReset(entry)
 end)
+
+-- After the player has deleted this entry from the history. If its amounts stand in the tracker, they go at once, and
+-- before its list does: an error in that window must not leave them there.
+function ns.dropSaved(entry)
+  if ns.forgetEnd(tracker, entry) and tracker:IsVisible() then
+    draw()
+  end
+  ns.closeLoot(entry) -- from LootWindow.lua
+end
 
 historyButton:SetScript("OnClick", function()
   ns.toggleHistory(tracker) -- from History.lua, which loads after this file
@@ -736,27 +762,29 @@ local function addMoney(name, copper, isTitle)
   ns.addAmount(name, copper and GetMoneyString(copper, true) or ns.NO_VALUE, isTitle)
 end
 
--- Without a session the words in the window say everything. Only what the player has to know before Start is missing
--- there, which the large form has below Items.
+-- Without a session and without the amounts of a saved one the words in the window say everything. Only what the player
+-- has to know before Start is missing there, which the large form has below Items.
 local function hasDetails()
-  return session ~= nil or reader.onlyCoins
+  return session ~= nil or ns.getEndedEntry() ~= nil or reader.onlyCoins
 end
 
 local function writeDetails()
+  local coinsAmount, itemsAmount, total, second = getAmounts()
   if not session then
     GameTooltip_SetTitle(GameTooltip, getWords().words)
+  end
+  if not total then
     GameTooltip_AddHighlightLine(GameTooltip, ONLY_COINS)
     return
   end
 
-  local coinsAmount, itemsAmount, total, second = getAmounts()
-  addMoney(TOTAL, total, true)
+  addMoney(TOTAL, total, session ~= nil)
   if showsSecond then
     addMoney(ns.AUCTION, second)
   end
   addMoney(COINS, coinsAmount)
   addMoney(ITEMS, itemsAmount)
-  local notes = getNotes(GetTime())
+  local notes = session and getNotes(GetTime()) or {}
   notes[#notes + 1] = getItemsNote(showsLoading) -- may be nil
   ns.addNotes(notes)
   if showsSecond then

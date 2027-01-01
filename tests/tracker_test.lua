@@ -733,6 +733,19 @@ local function newGame(saved, now, arrival, texts, prices)
 
   function game.isOpen() return window:IsVisible() end
 
+  -- What Reset has left behind in the window, whether it is seen or not: "nothing", why nothing was saved, or the
+  -- amounts with the seconds of their entry, which has to be in the history and worth just as much
+  function game.leftBehind()
+    local ended = window.ended
+    if not ended then return "nothing" end
+    if not ended.entry then return ended.why end
+    local isSaved = false
+    for _, entry in ipairs(globals.GoblinHubGoldDB.history) do isSaved = isSaved or entry == ended.entry end
+    assert(isSaved, "the amounts of a session that is not in the history")
+    expectEqual("the amounts and their entry", ended.coins + ended.items, ended.entry.copper)
+    return ("%d %d, %g seconds"):format(ended.coins, ended.items, ended.entry.seconds)
+  end
+
   -- What stands in the place of the number, in both forms, nil while the number is there
   function game.told() return standIns.readWords(window) end
 
@@ -886,9 +899,10 @@ local function expect(name, game, values, words, signs)
   expectEqual(name .. ", words", game.words(), words)
   expectEqual(name .. ", signs", game.signs(), signs)
 end
--- The same without a session. told: what stands in the place of the number
-local function expectResting(name, game, told)
-  expect(name, game, told .. NO_AMOUNTS, RESTING_WORDS, RESTING)
+-- The same without a session. told: what stands in the place of the number. amounts: coins, items and Total of the
+-- session that was saved, as game.values tells them, left out if none was
+local function expectResting(name, game, told, amounts)
+  expect(name, game, amounts and told .. " |  | " .. amounts or told .. NO_AMOUNTS, RESTING_WORDS, RESTING)
 end
 
 -- 00:42:17 with 1 gold 22 silver 35 copper in coins and 2 gold 17 silver 80 copper in items
@@ -939,7 +953,7 @@ do
   expect("running with loot", game, "4g 82s | 00:42:17 | " .. FARMED, " | Sell Price | Pause", "light")
   game.press("Pause")
   game.press("Reset")
-  expectResting("reset while paused", game, savedWith("4g 82s"))
+  expectResting("reset while paused", game, savedWith("4g 82s"), FARMED)
   expectEqual("reset, bar", game.bar(), "0.00 0.00 no line")
   game.press("Start")
   expectEqual("a new session starts at zero", game.values(), "First minute | 00:00:00 | 0c | 0c | 0c")
@@ -1818,7 +1832,7 @@ do
   expect("a price is missing", game, "4g 82s | 00:42:20 | " .. FARMED, " | " .. LOADING .. " | Pause",
     "light, dimmed")
   game.press("Reset")
-  expectResting("reset with a waiting item", game, savedWith("4g 82s"))
+  expectResting("reset with a waiting item", game, savedWith("4g 82s"), FARMED)
 end
 
 do
@@ -1828,7 +1842,7 @@ do
   game = newGame(game.leave(), 1000, "reload")
   expectEqual("incomplete after a reload", game.words(), INCOMPLETE .. " | Sell Price | Resume")
   game.press("Reset")
-  expectResting("reset of an incomplete session", game, savedWith("4g 82s"))
+  expectResting("reset of an incomplete session", game, savedWith("4g 82s"), FARMED)
   game = newGame(savedSession({ activeSeconds = 20, isIncomplete = true }), 1000, "login")
   expectEqual("incomplete in the first minute", game.words(), INCOMPLETE .. " | Sell Price | Resume")
 end
@@ -2097,7 +2111,7 @@ for _, isHiddenFirst in ipairs({ false, true }) do
   expect("share and hidden loot, later" .. at, game, "46s 45c | 00:05:10 | 4s | 0c | 4s",
     INCOMPLETE .. " | Sell Price | Pause", "light")
   game.press("Reset")
-  expectResting("share and hidden loot, Reset" .. at, game, savedWith("46s 45c"))
+  expectResting("share and hidden loot, Reset" .. at, game, savedWith("46s 45c"), "4s | 0c | 4s")
 end
 
 do
@@ -2529,7 +2543,8 @@ for _, broken in ipairs({ false, "readLine", "moveLines", "limitLists" }) do
   expectEqual("history" .. at, game.history(), entry)
   expectEqual("zones" .. at, game.savedZones(),
     ("Wailing Caverns party %d, Duskwood 100"):format(broken == "readLine" and 1399 or 1400))
-  expectResting("after Reset" .. at, game, savedWith("52s 46c")) -- with the price that had come by then
+  -- With the price that had come by then
+  expectResting("after Reset" .. at, game, savedWith("52s 46c"), "15s 8c | 6s 78c | 21s 86c")
   expectEqual("listens to after Reset" .. at, game.listens(), "")
   expectEqual("the session after Reset" .. at, game.session(), nil)
 
@@ -2539,7 +2554,7 @@ for _, broken in ipairs({ false, "readLine", "moveLines", "limitLists" }) do
   pcall(game.press, "Reset")
   entry = TUESDAY .. " Duskwood Anna 60 500, " .. entry
   expectEqual("the next session" .. at, game.history(), entry)
-  expectResting("after the next Reset" .. at, game, savedWith("3g"))
+  expectResting("after the next Reset" .. at, game, savedWith("3g"), "5s | 0c | 5s")
 
   -- Two doors with the same error: each session is saved, and none twice.
   game.press("Start")
@@ -3058,7 +3073,7 @@ do -- "First minute", and pale while a price is missing. game.shown compares lin
   expectEqual("the price is there, small", game.shown(), "102g 92s") -- 2g 3s in 71 seconds
   game.clickArrow("Maximize")
   game.press("Reset")
-  expectEqual("after Reset", game.shown(), " | ")
+  expectEqual("after Reset", game.shown(), " | 2g 3s")
 end
 
 -- Sizes and places in every state. lines: upper edge and height of the line, of Total and of the row below it. places:
@@ -4174,7 +4189,7 @@ for _, isPaused in ipairs({ false, true }) do
   game.press("Reset")
   local expected = TUESDAY .. " Duskwood Anna 90 373"
   expectEqual("history after Reset" .. at, game.history(), expected)
-  expectResting("tracker after Reset" .. at, game, savedWith("1g 49s"))
+  expectResting("tracker after Reset" .. at, game, savedWith("1g 49s"), "3s 8c | 65c | 3s 73c")
   local saved = game.leave()
   expectEqual("saved session after Reset" .. at, saved.character.session, nil)
   expectEqual("history after the next login" .. at, newGame(saved, 1000, "login").history(), expected)
@@ -4759,14 +4774,16 @@ end
 -- What Reset tells
 
 for name, case in pairs({
-  ["saved"] = { 30 * 60, savedWith("2g"), function(game) game.lootCoins(100, 0) end },
+  ["saved"] = { 30 * 60, savedWith("2g"), function(game) game.lootCoins(100, 0) end, "1g | 0c | 1g" },
   ["too short"] = { 59, TOO_SHORT, function(game) game.lootCoins(5, 0) end },
-  ["just long enough"] = { 60, savedWith("3g"), function(game) game.lootCoins(5, 0) end },
+  ["just long enough"] = { 60, savedWith("3g"), function(game) game.lootCoins(5, 0) end, "5s | 0c | 5s" },
   ["too short and nothing counted"] = { 10, TOO_SHORT, function() end },
   ["no loot"] = { 20 * 60, NOTHING_COUNTED, function() end },
-  ["only loot without its price"] = { 5 * 60, savedWith("0c"), function(game) game.lootItem(SWORD) end },
+  ["only loot without its price"] = { 5 * 60, savedWith("0c"), function(game) game.lootItem(SWORD) end,
+    "0c | 0c | 0c" },
   ["only hidden loot"] = { 5 * 60, NOTHING_COUNTED, function(game) game.fire("CHAT_MSG_LOOT", HIDDEN) end },
-  ["less than 1 copper per hour"] = { 8 * 3600, savedWith("0c"), function(game) game.lootCoins(0, 4) end },
+  ["less than 1 copper per hour"] = { 8 * 3600, savedWith("0c"), function(game) game.lootCoins(0, 4) end,
+    "4c | 0c | 4c" },
 }) do
   local game = newGame(nil, 1000, "login")
   game.type("")
@@ -4777,7 +4794,7 @@ for name, case in pairs({
   game.press("Reset")
   expectEqual("Reset tells: " .. name .. ", motion", game.motion(), "the words come")
   game.pass(1)
-  expectResting("Reset tells: " .. name, game, case[2])
+  expectResting("Reset tells: " .. name, game, case[2], case[4])
   expectEqual("Reset tells: " .. name .. ", whether it is in the history", game.history() ~= "",
     case[2]:find("^Session saved") ~= nil)
   expectEqual("Reset tells: " .. name .. ", size and places", game.layout(), layout)
@@ -4893,8 +4910,9 @@ do
     ["a loading screen"] = function() game.fire("PLAYER_ENTERING_WORLD", false, false) end,
   }) do
     change()
-    expectEqual("what Reset told, after " .. name, game.told(),
-      savedWith(game.isColorblind and "1 gold 20 silver" or "1g 20s"))
+    expectResting("what Reset told, after " .. name, game,
+      savedWith(game.isColorblind and "1 gold 20 silver" or "1g 20s"),
+      game.isColorblind and "10 silver | 0 copper | 10 silver" or "10s | 0c | 10s")
   end
 
   local saved = game.leave()
@@ -4904,6 +4922,144 @@ do
   end
   game.press("Start")
   expectEqual("what Reset told, after Start", game.words(), FIRST_MINUTE .. " | Sell Price | Pause")
+end
+
+-- The amounts that stay after Reset
+
+-- A price that comes too late changes nothing any more: not the amounts, not the entry, and nothing says that something
+-- is loading. Only the history marks the session.
+for _, form in ipairs({ "large", "small", "closed" }) do
+  local at = ", " .. form
+  local game = newGame({ market = sellAll, character = switchedOn() }, 1000, "login", nil, { [CLOTH] = 100 })
+  game.type("")
+  game.press("Start")
+  game.lootCoins(3, 0)
+  game.lootItem(CLOTH, 2)
+  game.lootItem(SWORD)
+  game.wait(600)
+  game.press("Reset")
+  local entry, told = copy(game.entry(1)), savedWith("30s")
+  expectEqual("the entry without the price" .. at, entry.copper .. " " .. tostring(entry.isIncomplete), "500 true")
+  if form == "small" then game.clickArrow("Minimize") elseif form == "closed" then game.close() end
+  game.wait(3)
+  game.arrive(SWORD, 200)
+  game.wait(3)
+  expectSameTable("the entry after the price" .. at, entry, game.entry(1))
+  if form == "small" then game.clickArrow("Maximize") elseif form == "closed" then game.type("") end
+  expectResting("after the late price" .. at, game, told, "3s | 2s | 5s")
+  expectEqual("the second value after the late price" .. at, game.shown(), " | 2g 3s")
+  expectEqual("what stays after the late price" .. at, game.leftBehind(), "300 200, 600 seconds")
+  -- In the next session the same item counts only once more, and for that one.
+  game.press("Start")
+  game.lootItem(SWORD)
+  expect("the next session" .. at, game, "First minute | 00:00:00 | 0c | 2s | 2s",
+    FIRST_MINUTE .. " | Sell Price | Pause", "light")
+  expectSameTable("the entry after the next session" .. at, entry, game.entry(1))
+end
+
+-- The row "Auction" goes by what was saved, whatever the switch says afterwards. Total never changes.
+for _, isOn in ipairs({ true, false }) do
+  local at = isOn and ", saved with auction prices" or ", saved without them"
+  local game = newGame({ market = sellAll, character = isOn and switchedOn() or nil }, 1000, "login", nil, newPrices())
+  game.type("")
+  game.press("Start")
+  game.lootCoins(3, 0)
+  game.lootItem(CLOTH, 2)
+  game.wait(600)
+  game.press("Reset")
+  game.drag(500, 600)
+  for _ = 1, 2 do
+    for _, isNowOn in ipairs({ not isOn, isOn }) do
+      game.switchTSM(isNowOn)
+      expectResting("the switch is " .. tostring(isNowOn) .. at, game, savedWith("30s"), "3s | 2s | 5s")
+      expectEqual("the row when the switch is " .. tostring(isNowOn) .. at, game.shown() .. ", " .. game.size(),
+        isNowOn and (isOn and " | 2g 3s, " or " | --, ") .. SIZE_WITH_TSM or "none, " .. SIZE)
+      expectEqual("the corner" .. at, game.corner(), "500 600")
+    end
+  end
+  game.switchTSM(true)
+  game.clickArrow("Minimize")
+  game.pointAt("window")
+  assert(game.tooltip():find("\nAuction: " .. (isOn and "2g 3s" or "--") .. " (gold)", 1, true), game.tooltip())
+end
+
+do -- An amount that makes the window wider keeps its room, also when the window is measured anew.
+  local saved = farmed({ coins = 12345670000, items = 5 })
+  saved.scale, saved.hasCoins = 2, true
+  local game = newGame(saved, 1000, "login")
+  game.drag(500, 600)
+  local size, places = game.size(), game.fixedPlaces()
+  assert(size ~= SIZE_AT_200, "the amount fits without more room")
+  game.press("Reset")
+  local function expectWide(name)
+    expectEqual("the large amount " .. name, standIns.dropCoins(game.values()):match("|  | (.*)"),
+      "1,234,567g | 5c | 1,234,567g 5c")
+    expectEqual("its size " .. name, game.size(), size)
+    expectEqual("its places " .. name, game.fixedPlaces(), places)
+    expectEqual("its corner " .. name, game.corner(), "500 600")
+  end
+  expectWide("after Reset")
+  game.close()
+  game.type("")
+  expectWide("opened anew")
+  game.clickArrow("Minimize")
+  game.clickArrow("Maximize")
+  expectWide("small and large again")
+end
+
+do -- Nothing of one session is there after the next one, however that ends.
+  local game = newGame({ zone = STRATHOLME[1], instance = { STRATHOLME[2], STRATHOLME[3] } }, 1000, "login")
+  game.type("")
+  expectEqual("after a login", game.leftBehind(), "nothing")
+  local function farm(seconds)
+    game.press("Start")
+    expectEqual("after Start", game.leftBehind(), "nothing")
+    game.lootCoins(5, 0)
+    game.wait(seconds)
+  end
+  farm(60)
+  game.press("Reset")
+  expectEqual("after a Reset that saved", game.leftBehind(), "500 0, 60 seconds")
+  farm(20)
+  game.press("Reset")
+  expectResting("a second Reset", game, TOO_SHORT)
+  expectEqual("after the second Reset", game.leftBehind(), "It was under one minute.")
+
+  -- The door of another dungeon, and a click on "Start" in a paused session there
+  farm(60)
+  game.press("Reset")
+  farm(60)
+  game.goTo(SCHOLOMANCE)
+  game.tick()
+  expectEqual("behind a door", game.leftBehind() .. ", " .. game.values(),
+    "nothing, First minute | 00:00:03 | 0c | 0c | 0c")
+  game.lootCoins(4, 0)
+  game.wait(60)
+  game.press("Pause")
+  game.goTo(STRATHOLME)
+  game.press("Start")
+  expectEqual("Start in another dungeon", game.leftBehind() .. ", " .. game.values(),
+    "nothing, First minute | 00:00:00 | 0c | 0c | 0c")
+  game.press("Reset")
+  expectResting("Reset behind a door", game, TOO_SHORT)
+
+  -- Another character, and the first one again. The history belongs to both.
+  farm(60)
+  game.press("Reset")
+  expectEqual("before the logout", game.leftBehind(), "500 0, 60 seconds")
+  local anna = game.leave()
+  local berta = newGame({ account = anna.account, character = {} }, 1000, "login")
+  berta.type("")
+  expectResting("another character after the Reset", berta, NO_SESSION)
+  expectEqual("what another character has", berta.leftBehind(), "nothing")
+  for _, arrival in ipairs({ "login", "reload" }) do
+    game = newGame({ account = berta.leave().account, character = anna.character }, 1000, arrival)
+    expectResting("the same character after a " .. arrival, game, NO_SESSION)
+    expectEqual("what the same character has after a " .. arrival, game.leftBehind(), "nothing")
+  end
+  for _, name in ipairs({ "character", "account" }) do
+    assert(not standIns.describe(anna[name]):find("ended", 1, true), "what Reset leaves behind is saved")
+  end
 end
 
 -- Pointing at Reset
@@ -5105,7 +5261,8 @@ do -- "Small tracker": the mouse moves across its line "Auction", and the toolti
   game.press("Reset")
   game.clickArrow("Minimize")
   game.pointAt("window")
-  expectEqual("small without a session", game.tooltip(), "")
+  expectEqual("small after Reset", game.tooltip(), BELOW .. "Session saved\nTotal: 50s (gold)\nAuction: 50s (gold)\n"
+    .. "Coins: 50s (gold)\nItems: 0c (gold)" .. AUCTION_NOTE)
   game = pointAtSmall({ market = sellAll, character = switchedOn() }, 1000, "login")
   expectEqual("small, no session was started", game.tooltip(), "")
 end
@@ -5142,20 +5299,23 @@ do
   expectLines("paused", "22 silver", "5 silver", "17 silver", INCOMPLETE, GROUP_SHARE)
 end
 
--- What Reset did stands in the window, until the next Start or login
-for told, act in pairs({
-  [savedWith("60g")] = function(game) game.lootCoins(100, 0) game.pass(60) end,
-  [TOO_SHORT] = function(game) game.pass(59) end,
-  [NOTHING_COUNTED] = function(game) game.pass(60) end,
+-- What Reset did stands in the window, until the next Start or login. The tooltip has the amounts, if any were saved.
+for told, case in pairs({
+  [savedWith("60g")] = { function(game) game.lootCoins(100, 0) game.pass(60) end,
+    BELOW .. "Session saved\nTotal: 1g (gold)\nCoins: 1g (gold)\nItems: 0c (gold)" },
+  [TOO_SHORT] = { function(game) game.pass(59) end, "" },
+  [NOTHING_COUNTED] = { function(game) game.pass(60) end, "" },
 }) do
   local game = newGame(nil, 1000, "login")
   game.type("")
   game.press("Start")
-  act(game)
+  case[1](game)
   game.press("Reset")
   game.clickArrow("Minimize")
   game.pointAt("window")
-  expectEqual("after Reset", game.told() .. game.tooltip(), told)
+  expectEqual("after Reset", game.told() .. game.tooltip(), told .. case[2])
+  game.updateTooltip()
+  expectEqual("after Reset, a moment later", game.tooltip(), case[2])
   game.clickPlay()
   game.pointAt("window")
   expectTooltip("after Reset and Start", game,
@@ -5173,6 +5333,17 @@ do
   game.pointAt("window")
   expectEqual("after Reset where only coins count", game.tooltip(),
     BELOW .. "Not saved" .. white(ONLY_COINS))
+  game.clickPlay()
+  game.lootCoins(50, 0)
+  game.pass(1800)
+  game.clickArrow("Maximize")
+  game.press("Reset")
+  expect("saved where only coins count", game, savedWith("1g") .. " |  | 50s | -- | 50s",
+    " | " .. ONLY_COINS .. " | Start", RESTING)
+  game.clickArrow("Minimize")
+  game.pointAt("window")
+  expectEqual("saved where only coins count, small", game.tooltip(), BELOW .. "Session saved\nTotal: 50s (gold)\n"
+    .. "Coins: 50s (gold)\nItems: -- (gold)\n" .. white(ONLY_COINS))
 end
 
 -- Below the window, or above it if its middle is in the lower half of the screen, which is 900 high
@@ -5670,7 +5841,7 @@ do -- A pause keeps the sentence, whatever time passes in it. Reset and the next
   game.press("Resume")
   expectEqual("the sentence after a pause", game.words(), LAST_SAVED .. " | Sell Price | Pause")
   game.press("Reset")
-  expectResting("Reset within the five minutes", game, savedWith("60s"))
+  expectResting("Reset within the five minutes", game, savedWith("60s"), "3s | 0c | 3s")
   game.press("Start")
   expectEqual("the Start after it", game.words(), FIRST_MINUTE .. " | Sell Price | Pause")
 end
@@ -5929,7 +6100,7 @@ do -- The size at the largest Text Size, and Reset where the button says "Start"
   expectEqual("the size with the sentence", game.size() .. " " .. game.words(),
     size .. " " .. START_SAVES .. " | Sell Price | Start")
   game.press("Reset")
-  expectResting("Reset in another dungeon", game, savedWith("10s"))
+  expectResting("Reset in another dungeon", game, savedWith("10s"), "5s | 0c | 5s")
   expectEqual("Reset in another dungeon, sessions", game.sessions(), "0 Stratholme 1800 500")
   game.press("Start")
   expectEqual("Start after it", game.words(), FIRST_MINUTE .. " | Sell Price | Pause")
@@ -6069,7 +6240,7 @@ do
       expectEqual("the window with a damaged history is open" .. at, game.GoblinHubGoldHistory:IsVisible(), true)
       game.press("History") -- closed again: how a new row lights up there is in tests/history_test.lua
       game.press("Reset")
-      expectResting("Reset with a damaged history" .. at, game, savedWith("4g 82s"))
+      expectResting("Reset with a damaged history" .. at, game, savedWith("4g 82s"), FARMED)
       local all = case[2] == "" and NEW or NEW .. ", " .. case[2]
       expectEqual("a damaged history after Reset" .. at, game.history(), all)
       expectEqual("a damaged history after the next login" .. at, newGame(game.leave(), 5, "login").history(), all)

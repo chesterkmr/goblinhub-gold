@@ -1153,10 +1153,13 @@ local PLACES = {
     end },
   { name = "the small gold tracker", says = PRICE_IN_SHORT .. IN_TOOLTIP,
     go = function(game)
-      standIns.clickArrow(game.GoblinHubGoldTracker, "Minimize")
-      return game.GoblinHubGoldTracker.number
+      local tracker = game.GoblinHubGoldTracker
+      standIns.clickArrow(tracker, "Minimize")
+      return tracker.number:IsVisible() and tracker.number or tracker.words.first
     end },
 }
+-- Those that are there without a session too, while the windows show the one that Reset has just saved
+local PLACES_AFTER_RESET = { PLACES[2], PLACES[3], PLACES[4], PLACES[6] }
 local function readAt(game, object)
   game.pointer.move(object)
   return game.tooltip()
@@ -1207,32 +1210,41 @@ do
     game = openTSMPage(case.reason or "works", copy(saved))
     game.options.close()
 
-    for _, place in ipairs(PLACES) do
-      local name = ("%s, TSM: %s"):format(place.name, state)
-      local object = place.go(game)
-      if case.hasPrices then
-        local text = readAt(game, assert(object, "there is no second price at " .. name))
-        assert(text:find(place.says, 1, true), ("the credit is missing or wrong at %s: %s"):format(name, text))
-      elseif object then
-        expectSilence(name, readAt(game, object))
+    -- expected: how often all windows together say "Auction" while there is a second price
+    local function expectCredits(places, at, expected)
+      for _, place in ipairs(places) do
+        local name = ("%s%s, TSM: %s"):format(place.name, at, state)
+        local object = place.go(game)
+        if case.hasPrices then
+          local text = readAt(game, assert(object, "there is no second price at " .. name))
+          assert(text:find(place.says, 1, true), ("the credit is missing or wrong at %s: %s"):format(name, text))
+        elseif object then
+          expectSilence(name, readAt(game, object))
+        end
+      end
+      standIns.clickArrow(game.GoblinHubGoldTracker, "Maximize")
+      -- Whatever else says "Auction" in one of the windows, for example in a later version, has the credit too.
+      local count = 0
+      for _, window in ipairs(WINDOWS) do
+        for _, text in ipairs(findAuctions(game, game[window])) do
+          count = count + 1
+          assert(readAt(game, text):find(IN_TOOLTIP, 1, true),
+            ('there is an "Auction" without the credit in %s%s, TSM: %s'):format(window, at, state))
+        end
+      end
+      expectEqual(('how often the windows say "Auction"%s, TSM: %s'):format(at, state), count,
+        case.hasPrices and expected or 0)
+      game.pointer.leave()
+      if not case.hasPrices then
+        expectEqual("the windows" .. at .. ", TSM: " .. state, game.openWindows(), "Tracker History Loot")
+        expectSilence("one of the windows" .. at .. ", TSM: " .. state, readEverything(game))
       end
     end
-    standIns.clickArrow(game.GoblinHubGoldTracker, "Maximize")
-    -- Whatever else says "Auction" in one of the windows, for example in a later version, has the credit too.
-    local count = 0
-    for _, window in ipairs(WINDOWS) do
-      for _, text in ipairs(findAuctions(game, game[window])) do
-        count = count + 1
-        assert(readAt(game, text):find(IN_TOOLTIP, 1, true),
-          ('there is an "Auction" without the credit in %s, TSM: %s'):format(window, state))
-      end
-    end
-    expectEqual('how often the windows say "Auction", TSM: ' .. state, count, case.hasPrices and 4 or 0)
-    game.pointer.leave()
-    if not case.hasPrices then
-      expectEqual("the windows, TSM: " .. state, game.openWindows(), "Tracker History Loot")
-      expectSilence("one of the windows, TSM: " .. state, readEverything(game))
-    end
+    expectCredits(PLACES, "", 4)
+    game.press("Reset")
+    expectEqual("what Reset has saved, TSM: " .. state, standIns.readWords(game.GoblinHubGoldTracker):match("^[^/]+"),
+      "Session saved ")
+    expectCredits(PLACES_AFTER_RESET, " after Reset", 3) -- there is no line below the words
 
     -- The switch, also a gray one: the credit in the tooltip, and beside it the credit or the reason
     game.options.show()

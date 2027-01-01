@@ -424,20 +424,30 @@ local function playTracker(game, plain, language)
       standIns.clickArrow(window, index == 1 and "Minimize" or "Maximize")
     end
   end
+  local function readSizes() -- of the large and of the small form
+    local sizes = {}
+    for index = 1, 2 do
+      sizes[index] = window.width .. " " .. window.height
+      standIns.clickArrow(window, index == 1 and "Minimize" or "Maximize")
+    end
+    return sizes
+  end
   -- Measures both forms as above. All states with words have the same size, which is that of WINDOW_SIZES, and at 100%
   -- the words stand where they belong. places: of the words in the large and in the small form
+  -- sizes: what readSizes has returned for the session whose amounts are still there, left out for the usual size
   local wordSizes = {} -- of both forms, without TSM and with it
   if WINDOW_SIZES[case.size] and case.language == "English" and not case.isColorblind then
     local without, with = unpack(WINDOW_SIZES[case.size])
     wordSizes = { without[1], without[2], with[1], with[2] }
   end
-  local function measureWords(what, places)
+  local function measureWords(what, places, sizes)
     measureForms(what)
     for index, form in ipairs(FORMS) do
       local at = ("the %s gold tracker, %s"):format(form, spacing.getCaseName())
       local size, sizeIndex = window.width .. " " .. window.height, index + (case.hasTSM and 2 or 0)
       wordSizes[sizeIndex] = wordSizes[sizeIndex] or size
-      assert(size == wordSizes[sizeIndex], ("%s: %s instead of %s"):format(at, size, wordSizes[sizeIndex]))
+      local expected = sizes and sizes[index] or wordSizes[sizeIndex]
+      assert(size == expected, ("%s: %s instead of %s"):format(at, size, expected))
       if case.size == "medium" then
         local first, second = findWords(window)
         local place = ("%g%s"):format(first, second and (" %g"):format(second) or "")
@@ -446,21 +456,25 @@ local function playTracker(game, plain, language)
       standIns.clickArrow(window, index == 1 and "Minimize" or "Maximize")
     end
   end
-  local function measureResting(what) measureWords(what, RESTING_PLACES[case.hasTSM and 2 or 1]) end
+  local function measureResting(what, sizes) measureWords(what, RESTING_PLACES[case.hasTSM and 2 or 1], sizes) end
   local function play(what, session)
     game.playSession(session)
     measureForms(what)
   end
+  -- A Reset that saves this session. Its amounts stay, and the window has the size that it had with it.
+  local function playSaved(what, session)
+    game.playSession(session)
+    local sizes = readSizes()
+    game.press(window.resetButton)
+    assert(window.words.amount:IsVisible(), "nothing was saved: " .. what)
+    measureResting("saved, " .. what, sizes)
+  end
   -- What Reset leaves behind, and the first minute. Each state of the window in which it says words in place of the
   -- number
   local function playWithoutNumber()
-    for what, session in pairs({
-      ["saved"] = newSession(3600, false, { coins = AMOUNTS[2] }),
-      ["saved, the largest amount"] = newSession(TIMES[1], false, { coins = AMOUNTS[5] }),
-      ["saved, 12,345 gold 67 silver"] = newSession(3600, false, { coins = gold(12345, 67) }),
-      ["saved, 0 copper per hour"] = newSession(3600 * 24, false, { coins = 1 }),
-      ["too short"] = newSession(59), ["nothing"] = newSession(3600),
-    }) do
+    playSaved("12,345 gold 67 silver", newSession(3600, false, { coins = gold(12345, 67) }))
+    playSaved("0 copper per hour", newSession(3600 * 24, false, { coins = 1 }))
+    for what, session in pairs({ ["too short"] = newSession(59), ["nothing"] = newSession(3600) }) do
       game.playSession(session)
       game.press(window.resetButton)
       measureResting("no session after Reset, " .. what)
@@ -488,6 +502,7 @@ local function playTracker(game, plain, language)
       play(what .. ", paused and loading", newSession(seconds, false, { items = amount, waiting = { link = 1 } }))
     end
     play(AMOUNTS_IN_WORDS[index] .. " in the first minute", newSession(30, true, { coins = amount }))
+    playSaved(AMOUNTS_IN_WORDS[index], newSession(TIMES[1], false, { coins = amount, hasShare = true }))
   end
   play("1,000 hours, paused and incomplete",
     newSession(1000 * 3600, false, { coins = AMOUNTS[4], items = AMOUNTS[4], isIncomplete = true }))
@@ -512,7 +527,15 @@ local function playTracker(game, plain, language)
       end
       play(of .. ", in the first minute", newSecondSession(30, true, amount, second))
       play(of .. ", in the first full minute", newSecondSession(60, true, amount, second, { hasShare = true }))
+      playSaved(of, newSecondSession(TIMES[1], false, amount, second, { secondMissed = true }))
     end
+    -- Saved while TSM was switched off, so the row "Auction" says "--".
+    game.switchTSM(false)
+    game.playSession(newSession(TIMES[1], false, { items = amount }))
+    game.press(window.resetButton)
+    game.switchTSM(true)
+    assert(window.words.amount:IsVisible(), "nothing was saved")
+    measureForms(AMOUNTS_IN_WORDS[index] .. ", saved without a second value")
   end
   -- The highest sum there can be, 200,000,000 gold, in the shortest time that has a value per hour, and one too high
   play("the highest sum", newSecondSession(60, true, 1, 2e12))

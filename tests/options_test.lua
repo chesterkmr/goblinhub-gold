@@ -288,6 +288,21 @@ local function newGame(saved, arrival, texts, state)
     error("there is no list button")
   end
   function game.clickList() clickButton(game.listButton(), "the list button") end
+  -- Points at the last piece of the bar in the tracker until its list is there. Returns that list.
+  function game.openPiece()
+    local tracker, last = game.GoldStacksTracker, nil
+    for _, object in ipairs(created) do
+      if object.parent == tracker.barBox and object.takesMouse and object:IsVisible() then last = object end
+    end
+    game.pointAt(assert(last, "there is no piece of the bar"))
+    game.pass(1)
+    for _, object in ipairs(created) do
+      if object.template == "TooltipBackdropTemplate" and object.parent == tracker then
+        assert(object:IsVisible(), "the list at the bar does not come")
+        return object
+      end
+    end
+  end
   -- In the middle of a drag of the button at the minimap: the mouse goes toward this angle.
   function game.dragMinimapButton(angle)
     mouse.x = game.map.x + math.cos(math.rad(angle)) * 300
@@ -1134,6 +1149,12 @@ local function findAuctions(game, window)
   end
   return texts
 end
+-- The first line of the list at a piece of the bar
+local function findLine(game, list)
+  for _, object in ipairs(game.created) do
+    if object.template == "WowScrollBoxList" and isIn(object, list) then return object.getRows()[1] end
+  end
+end
 local function openWindow(window, open)
   if not window:IsVisible() then open() end
   return window
@@ -1146,6 +1167,11 @@ local PLACES = {
     go = function(game) return findAuctions(game, game.GoldStacksTracker.secondLine)[1] end },
   { name = "the row of the gold tracker", says = "Auction\n" .. PRICE_OF_LOOT .. IN_TOOLTIP,
     go = function(game) return findAuctions(game, game.GoldStacksTracker.body)[1] end },
+  { name = "the head of the list at a piece of the bar", says = "Auction\n" .. PRICE_OF_LOOT .. IN_TOOLTIP,
+    go = function(game)
+      local list = game.openPiece()
+      return findAuctions(game, list)[1] or findLine(game, list)
+    end },
   { name = "the line of the list of loot", says = "Auction\n" .. PRICE_OF_LOOT .. IN_TOOLTIP,
     go = function(game)
       return findAuctions(game, openWindow(game.GoldStacksLoot, game.clickList).secondLine)[1]
@@ -1168,7 +1194,7 @@ local PLACES = {
     end },
 }
 -- Those that are there without a session too, while the windows show the one that Reset has just saved
-local PLACES_AFTER_RESET = { PLACES[2], PLACES[3], PLACES[4], PLACES[6] }
+local PLACES_AFTER_RESET = { PLACES[2], PLACES[4], PLACES[5], PLACES[7] }
 local function readAt(game, object)
   game.pointer.move(object)
   return game.tooltip()
@@ -1204,6 +1230,7 @@ do
   game.press("Reset")
   game.press("Start")
   game.lootSilver(50)
+  game.fire("CHAT_MSG_LOOT", "You receive loot: |cnIQ1:|Hitem:1::::::::14:1491:::::::::|h[Item]|h|r")
   game.pass(120)
   game.press("Pause")
   local saved = game.leave()
@@ -1300,7 +1327,8 @@ local IN_SMALL = {
 -- Opens the tracker with a session and the list of loot, neither over the other. top: the upper edge of the tracker
 local function openHanging(top)
   local game = openTSMPage("works", { character = {
-    session = newSession(), window = { isOpen = true }, trackerTSM = true,
+    session = newSession({ items = 50, itemSums = { ["item:1"] = "1 50 20 1" } }), window = { isOpen = true },
+    trackerTSM = true,
   } })
   game.options.close()
   game.clickList()
@@ -1348,6 +1376,36 @@ for _, hides in ipairs({ "width", "height", "both" }) do
     for _, place in ipairs(IN_LARGE) do expectAtFirst(place) end
     standIns.clickArrow(game.GoldStacksTracker, "Minimize")
     for _, place in ipairs(IN_SMALL) do expectAtFirst(place) end
+  end
+end
+
+-- The same at the list at a piece of the bar: beside it, whatever room there is. A drag of the tracker ends both.
+for _, hides in ipairs({ "width", "height", "both" }) do
+  for _, top in ipairs({ 760, 400 }) do
+    local game = openHanging(top)
+    game.sizeTooltip(900, 700, hides)
+    local list = game.openPiece()
+    local head, line = findAuctions(game, list)[1], findLine(game, list)
+    for name, case in pairs({
+      head = { head, "Auction\n" .. PRICE_OF_LOOT .. IN_TOOLTIP }, line = { line, "<item:1>" },
+    }) do
+      local object, says = unpack(case)
+      name = ("the %s of the list at a piece, hidden %s, tracker up to %d"):format(name, hides, top)
+      expectEqual(name, readAt(game, object), BESIDE .. says)
+      game.updateTooltip()
+      expectEqual(name .. ", a moment later", game.tooltip(), BESIDE .. says)
+      game.pointer.leave()
+      expectEqual("the mouse has left " .. name, game.tooltip(), "")
+    end
+    -- The list of loot is dragged, and the mouse crosses this list.
+    local letGo = pickUp(game, "GoldStacksLoot")
+    expectEqual("the head while another window is dragged", readAt(game, head), "")
+    expectEqual("a line while another window is dragged", readAt(game, line), "")
+    letGo()
+    game.pointer.leave()
+    assert(readAt(game, head) ~= "", "no tooltip after the drag")
+    pickUp(game, "GoldStacksTracker")()
+    assert(game.tooltip() == "" and not list:IsVisible(), "the list or its tooltip stays during a drag")
   end
 end
 

@@ -1,7 +1,8 @@
 -- The tracker window: the gold per hour of a farming session that the player starts, pauses and resets.
 -- Keeps and draws the session of this character and listens to the loot messages. GoldSession.lua reads them, counts
 -- the gold and writes a line for each income, Sessions.lua counts the time, and the parts that look as in the other
--- windows come from SessionWindow.lua and Frames.lua. The bar is that of RarityBar.lua.
+-- windows come from SessionWindow.lua and Frames.lua. The bar is that of RarityBar.lua, the list at one of its pieces
+-- that of RarityList.lua.
 -- Reset saves the session to the history, and so does another dungeon, where a new one begins, at once or, if the
 -- session is paused, with a click. Also decides when looted items get a second price from TSM.lua, and shows the second
 -- value that comes of it in a line below the number and a row below Total. The button in front of Total opens the list
@@ -39,7 +40,6 @@ ns.LOOT_TITLE = "Session Loot" -- of the list of loot
 local COINS = "Coins"
 local INCOMPLETE = "Some loot could not be counted."
 local ONLY_COINS = "Not counted in this language"
-local GROUP_SHARE = "Coins include your group share."
 -- In the place of the number, as ns.drawWords takes them
 local IN_FIRST_MINUTE = { words = ns.FIRST_MINUTE_WORDS }
 local WITHOUT_SESSION = { words = ns.NO_SESSION, line = "Start one to count your gold." }
@@ -91,6 +91,7 @@ ns.colorBorder(coins.row, NORMAL_FONT_COLOR) -- as its piece of the bar
 local items = createPart(ITEMS, "Interface\\Icons\\Inv_misc_bag_08")
 items.row.border:Hide() -- they have no one color: each rarity has its own in the bar
 local bar = ns.createRarityBar(tracker)
+local rarityList -- at a piece of it, see below
 
 local itemsNote = items.row:CreateFontString(nil, "ARTWORK", "GoldStacksFontHighlightSmall")
 itemsNote:SetPoint("TOPLEFT", items.row.name, "BOTTOMLEFT", 0, -GAP_ABOVE_ITEMS_NOTE)
@@ -182,8 +183,10 @@ do -- so that the names in here are not in the way of the rest of the file
   listButton:SetScript("OnHide", function() point(false) end)
   listButton:SetScript("OnMouseDown", function(_, mouseButton) draw(mouseButton == "LeftButton") end)
   listButton:SetScript("OnMouseUp", function() draw() end)
-  -- toggleLoot is from LootWindow.lua, which loads later.
-  listButton:SetScript("OnClick", function() ns.toggleLoot(tracker, ns.getEndedEntry()) end)
+  listButton:SetScript("OnClick", function()
+    rarityList.close()
+    ns.toggleLoot(tracker, ns.getEndedEntry()) -- from LootWindow.lua, which loads later
+  end)
   ns.addTooltip(listButton, hangOnTracker, function()
     GameTooltip_SetTitle(GameTooltip, ns.LOOT_TITLE)
     GameTooltip_AddNormalLine(GameTooltip, "The loot counted in this session, and when you got it.")
@@ -254,9 +257,10 @@ end
 -- Measures every text the window can show, whether shown or not, so that no state changes its size. Only a session of
 -- 100 hours or more and an amount above the usual one make it wider, and only the second value makes it higher.
 local function layOut()
+  rarityList.close() -- it hangs on what moves here
   local names = { COINS, ITEMS, TOTAL }
   local notes = {
-    ns.START_SAVES, ns.LAST_SAVED, ns.NOTHING_TO_SAVE, ns.FIRST_MINUTE, INCOMPLETE, GROUP_SHARE,
+    ns.START_SAVES, ns.LAST_SAVED, ns.NOTHING_TO_SAVE, ns.FIRST_MINUTE, INCOMPLETE, ns.GROUP_SHARE,
   }
   local plainRows = { totalRow }
   if showsSecond then
@@ -304,7 +308,8 @@ end
 local lastNote
 
 local shownTens, showsLoading -- what the last drawing went by: the tens of the counted seconds, the loading note
-local savesFirst = false -- and whether a click on "Start" saves the paused session first, see isElsewhere
+-- And what isElsewhere has said, and whether a click on "Start" saves the paused session first then
+local wasElsewhere, savesFirst = false, false
 
 -- Returns every note about the session that applies now. The large form has room for the first one only, and nothing
 -- else writes a note about a session there.
@@ -325,7 +330,7 @@ local function getNotes(now)
     table.insert(notes, ns.SECOND_MISSED)
   end
   if session.hasShare then
-    table.insert(notes, GROUP_SHARE)
+    table.insert(notes, ns.GROUP_SHARE)
   end
   return notes
 end
@@ -345,12 +350,21 @@ local function getItemsNote(isLoading)
   return reader.onlyCoins and ONLY_COINS or isLoading and RETRIEVING_ITEM_INFO or nil
 end
 
+-- Returns what bar and list show: the session, nil without one.
+local function getLoot()
+  if session and reader.onlyCoins then -- a session from another language of the game can have items all the same
+    return { coins = session.coins, items = 0, hasShare = session.hasShare }
+  end
+  return session
+end
+
 -- isStill: true if nothing may glide. Without a session there is nothing in the bar.
 local function drawBar(isStill)
-  -- Where only coins count, a session from another language of the game can have items all the same.
-  local loot = reader.onlyCoins and session and { coins = session.coins, items = 0 } or session
+  local loot = getLoot()
   bar.draw(loot and ns.getPieces(loot) or {}, session ~= nil and not session.runningSince, isStill)
 end
+
+rarityList = ns.createRarityList(tracker, bar, function() return ns.readLoot(getLoot()), showsSecond end)
 
 -- Draws all that follows from the amounts at once, so that Total never lags behind. Goes by showsLoading.
 -- The bar glides to new amounts. Whoever wants it to stand still draws it once more afterwards.
@@ -418,13 +432,14 @@ local function isElsewhere(now)
   return ns.isSplitAt(session, now, name, kind), name, kind
 end
 
--- Sets everything, so that nothing is left over from the state before, no motion either. Only while the window is
--- visible.
+-- Sets everything, so that nothing is left over from the state before, no motion either, and no open list at the bar.
+-- Only while the window is visible.
 local function draw()
+  rarityList.close()
   local now = GetTime()
-  local startsNew = isElsewhere(now)
-  savesFirst = startsNew and not ns.whyNotSaved(session, now)
-  ns.drawSession(tracker, session, drawTime, startsNew, savesFirst and ns.START_SAVES or nil)
+  wasElsewhere = isElsewhere(now)
+  savesFirst = wasElsewhere and not ns.whyNotSaved(session, now)
+  ns.drawSession(tracker, session, drawTime, wasElsewhere, savesFirst and ns.START_SAVES or nil)
 
   for _, row in ipairs({ coins.row, items.row, totalRow, secondRow }) do
     ns.restRow(row, not session)
@@ -670,11 +685,12 @@ end
 -- For every moment in which the character may be somewhere else. It may come several times for one door, and also while
 -- the game still tells the old place. While a session runs, that only makes the new one begin later: the old place is
 -- its last dungeon, or none at all. A paused session stays as it is, but what its button does goes by the place, for
--- some seconds maybe by an old one. That matters only for a click within these seconds, so nothing waits for it.
+-- some seconds maybe by an old one. That matters only for a click within these seconds, so nothing waits for it. It is
+-- drawn only if that has changed, because a drawing closes the list at the bar.
 local function followZone()
   if not session then return end
   if not session.runningSince then
-    if tracker:IsVisible() then
+    if tracker:IsVisible() and isElsewhere(GetTime()) ~= wasElsewhere then
       draw()
     end
     return
@@ -753,6 +769,7 @@ function ns.dropSaved(entry)
 end
 
 historyButton:SetScript("OnClick", function()
+  rarityList.close()
   ns.toggleHistory(tracker) -- from History.lua, which loads after this file
 end)
 
@@ -808,6 +825,7 @@ local function measureAndDraw()
 end
 
 ns.toggleTracker, measureInPlace = ns.connectWindow(tracker, measureAndDraw, writeDetails, hasDetails)
+tracker:HookScript("OnDragStart", rarityList.close) -- not before, because the window has just got its own handler
 CVarCallbackRegistry:RegisterCallback("colorblindMode", measureAndDraw, tracker)
 
 -- For the line in the chat after a login, and for the button and the entry at the minimap. Never goes by what was drawn

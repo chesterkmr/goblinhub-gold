@@ -1,7 +1,8 @@
 -- Run from the repo root: luajit tests/window_spacing_test.lua
 -- Sees to it that nothing collides in our windows. Loads the files of GoldStacks.toc, brings the tracker, its
--- history and the list of loot into many states with the functions of the addon, takes the edges of everything that the
--- player sees there, and compares each two parts with the least distance between them.
+-- history, the list of loot and the list at each piece of the bar into many states with the functions of the addon,
+-- takes the edges of everything that the player sees there, and compares each two parts with the least distance between
+-- them.
 -- The distances and how wide texts are stand in tests/spacing.lua, and the sizes of the windows here. Never take a
 -- number from the addon: a wrong one there has to be found here. Each pair that is too near is named once, with its
 -- worst case, and the test stops at the end.
@@ -24,6 +25,8 @@ local findAll, findWords, measure = spacing.findAll, spacing.findWords, spacing.
 --   openLoot(entry): the list of loot opens anew with this entry, nil for the session of the gold tracker
 --   lootCoins(): the running session gets 5 copper
 --   enter(name): the character goes into this dungeon, or out of it for nil
+--   getPieces(): the frames over the pieces of the bar that hear the mouse, from the left
+--   openPiece(piece): points at one of them until its list is there. Returns that list
 --   drawWords(pair, top, bottom, room, right): as ns.drawWords, in the field plain, a window with nothing else in it
 --   getMoneyString(copper): as the client writes it here
 --   placeAnew(width, height): on a screen of this size every open window of the three goes to its first place
@@ -102,7 +105,15 @@ local function newGame(language, isPlain)
     GetTime = function() return 1000 end, GetServerTime = function() return 1797854400 end, -- 21 December 2026
     UnitName = function() return "Thornwick" end, GetRealZoneText = function() return "Duskwood" end,
     issecretvalue = function() return false end,
-    C_Timer = { NewTicker = function() return { Cancel = doNothing } end, After = doNothing }, -- no time passes here
+    -- No time passes here. Only the list at a piece of the bar gets what it waits for, see openPiece.
+    C_Timer = {
+      NewTicker = function() return { Cancel = doNothing } end,
+      After = function(_, callback) game.awaited = callback end,
+    },
+    GetCursorPosition = function() -- never twice the same place
+      game.mouseX = (game.mouseX or 0) + 1
+      return game.mouseX, 0
+    end,
     ChatFrameUtil = { DisplaySystemMessageInPrimary = doNothing },
     PlaySound = doNothing, SOUNDKIT = {},
     GetMoneyString = getMoneyString, HOURS_MINUTES_SECONDS = "%.2d:%.2d:%.2d",
@@ -213,6 +224,20 @@ local function newGame(language, isPlain)
     fire("ZONE_CHANGED_NEW_AREA")
   end
   function game.press(button) button.scripts.OnClick(button, "LeftButton", false) end
+  function game.getPieces()
+    return findAll(game, function(object)
+      return object.parent == game.tracker.barBox and rawget(object, "takesMouse") and object:IsVisible()
+    end)
+  end
+  local pieceList = findAll(game, function(object)
+    return object.template == "TooltipBackdropTemplate" and object.parent == game.tracker
+  end)[1]
+  function game.openPiece(piece)
+    piece.scripts.OnEnter(piece)
+    if not pieceList:IsVisible() then game.awaited() end
+    assert(pieceList:IsVisible(), "there is no list at the piece")
+    return pieceList
+  end
   game.plain = standIns.openPlain(ns, 2000, 600)
   function game.drawWords(...) ns.drawWords(game.plain, ...) end
   function game.getMoneyString(copper) return getMoneyString(copper, true) end
@@ -281,6 +306,49 @@ local function describeLoot(game, window)
   end
   parts.list = window.list
   parts.rightMargin, parts.amountMargin = 12, 30 -- the scroll bar stands behind the values
+  return parts
+end
+
+-- The list at a piece of the bar. Call it again when there are new rows.
+local function describePiece(game, list)
+  local parts = spacing.newParts()
+  local content = findAll(game, function(object) return object.covers == list and object.frameType end)[1]
+  local function findIn(parent, field, value)
+    return findAll(game, function(object) return object.parent == parent and rawget(object, field) == value end)
+  end
+  parts.add(findIn(content, "width", 12)[1], "plate", "the plate", "top")
+  parts.known[findIn(content, "width", 14)[1] ] = true -- the black edge of it
+  local name, vendorHead = unpack(findIn(content, "font", "GoldStacksFontNormal"))
+  local share, sentence, otherSentence = unpack(findIn(content, "font", "GoldStacksFontHighlight"))
+  parts.add(name, "rarity", "the name of the piece", "top")
+  parts.add(share, "share", "its share", "top")
+  parts.add(findIn(content, "font", "GoldStacksFontNumber")[1], "headSum", "the first sum on top", "top")
+  parts.add(vendorHead, "head", "the head of the first values", "heads")
+  parts.add(sentence, "note", "the first sentence")
+  parts.add(otherSentence, "note", "the second sentence")
+  local secondHead = findAll(game, function(object)
+    return object.text == "Auction" and object.parent.parent == content
+  end)[1]
+  parts.add(secondHead, "head", "the head of the second values", "heads")
+  parts.add(findIn(secondHead.parent, "font", "GoldStacksFontNumber")[1], "headSum", "the second sum on top", "top")
+  parts.secondHead = secondHead
+  parts.list = findAll(game, function(object)
+    return object.template == "WowScrollBoxList" and object.parent.parent == content
+  end)[1]
+  parts.add(findIn(parts.list.parent, "atlas", "UI-Character-Info-ScrollLine-Long")[1], "thinLine", "the thin line")
+
+  parts.firstValues = {} -- which end a line only without TSM
+  for _, row in ipairs(findAll(game, function(object)
+    return object.parent == parts.list and rawget(object, "icon")
+  end)) do
+    parts.add(row.icon, "listIcon", "the icon of a line", row)
+    parts.add(row.name, "listName", "the name in a line", row)
+    parts.add(row.count, "count", "the count in a line", row)
+    parts.add(row.vendor, "value", "the first value of a line", row)
+    table.insert(parts.firstValues, parts[#parts])
+    parts.add(row.second, "value", "the second value of a line", row, { isAtEnd = true })
+  end
+  parts.leftMargin, parts.rightMargin = 12, 28 -- the scroll bar stands behind the values
   return parts
 end
 
@@ -623,6 +691,65 @@ local function playTracker(game, plain, language)
   game.hasPlayed = true
 end
 
+-- The list at each piece of the bar: all rarities and what has none, each amount in each column beside short and long
+-- names and every count, names that are missing, and what stands there without items.
+local function playPieceLists(game)
+  local parts, objects
+  -- Opens the list at every piece of this session.
+  local function measureLists(what)
+    local width
+    for index, piece in ipairs(game.getPieces()) do
+      local list = game.openPiece(piece)
+      if objects ~= #game.created then -- there are new rows
+        parts, objects = describePiece(game, list), #game.created
+        spacing.expectAllKnown(game, list, parts)
+      end
+      for _, part in ipairs(parts.firstValues) do part.isAtEnd = not parts.secondHead:IsVisible() end
+      case.what = ("%s, piece %d%s"):format(what, index, case.hasTSM and ", with TSM" or "")
+      local _, _, lineCount = parts.list.takeCost()
+      measure(game, list, parts, "the list at a piece", lineCount > 8)
+      width = width or list.width
+      expectNear("the width of the list", list.width, width)
+      assert(list.width >= game.tracker.width + 8, "the list is narrower than the content of the tracker")
+    end
+  end
+  local function play(what, itemSums, coins)
+    local session, items = newSession(3600, false, { coins = coins, hasShare = true, itemSums = itemSums }), 0
+    for _, text in pairs(itemSums) do items = items + tonumber(text:match("^%S+ (%d+)")) end
+    session.items = items
+    game.playSession(session)
+    measureLists(what)
+    return session
+  end
+
+  local all, count = {}, 1
+  for quality = 0, 8 do
+    local id = 0
+    for index = 1, quality == 1 and 2 * #AMOUNTS or 2 do
+      local amount = AMOUNTS[(index + quality) % #AMOUNTS + 1]
+      id = id % 3 + 1
+      all[("item:%d:%d"):format(id, quality * 100 + index)] = ("%d %.0f %.0f %d"):format(quality, amount,
+        AMOUNTS[#AMOUNTS - index % #AMOUNTS] - amount, count)
+      count = count % 1000 * 10
+    end
+  end
+  all["item:2:99"], all["item:1:99"], all["item:1:98"] = "1 0 0 1000", "1 0 1234 5", "? 500 0 1"
+  for _, hasTSM in ipairs({ false, true }) do
+    case.hasTSM = hasTSM or nil
+    game.switchTSM(hasTSM)
+    local session = play("everything", all, AMOUNTS[4])
+    session.itemSums = nil
+    game.openLoot() -- anything that closes the list
+    game.closeLoot()
+    measureLists("without the items")
+    play("short names and small amounts", { ["item:1:1"] = "2 5 0 1", ["item:1:2"] = "5 88 100 1" }, 1)
+    play("long names and small amounts", { ["item:2:1"] = "4 5 0 12", ["item:2:2"] = "2 500 1 1" }, 99)
+  end
+  game.playSession()
+  game.switchTSM(false)
+  case.hasTSM = nil
+end
+
 -- "Paused" has Reset beside it in the small form, whatever the time is, and the window is as wide as without it.
 -- times: in seconds. other: as spacing.expectNotWider takes it. most: how much wider it may be from 100 hours on
 -- Returns by how much it is wider at most.
@@ -886,6 +1013,7 @@ for _, language in ipairs(spacing.LANGUAGES) do
       playWords(game)
       playTracker(game, plain, language)
       playLongHours(game, LONGEST_TIMES, other, 0)
+      playPieceLists(game)
       playHistory(game, language)
       playLoot(game, language)
     end
@@ -904,6 +1032,53 @@ do
     local name = game.loot.list.getRows()[index].name
     assert(name.text == NAME and (name:GetUnboundedStringWidthForText(NAME) <= name.width) == fits,
       ("%s has %g in line %d"):format(NAME, name.width, index))
+  end
+end
+
+-- The list at a piece of the bar with the loot of a long evening in English: how wide it is, and how high at each one.
+-- 12 and 28 at its sides, 26 for the icon, 208 for the widest name with its count, 12, and 100 for each sum with 16
+-- between them. The widest is "Knight's Breastplate of the Bear x4": 189, 4 and 15. 8 above and below, 18 and 14 for
+-- both lines on top, 8 for the thin line, and 24 for each of the lines. Each part is rounded up by itself, so the width
+-- can be 1 more.
+do
+  local names, sums, total = {}, {}, 0
+  for index, item in ipairs({
+    { 0, 9683, 9683, 23, "Cracked Ghoul Jaw" }, { 0, 8586, 8586, 9, "Chipped Bone Charm" },
+    { 0, 7372, 7372, 19, "Putrid Claw" }, { 0, 6624, 6624, 6, "Tarnished Buckle" },
+    { 0, 4144, 4144, 14, "Frayed Burial Wrap" }, { 0, 968, 968, 8, "Worn Leather Scraps" },
+    { 1, 25600, 73600, 64, "Runecloth" }, { 1, 4500, 12420, 9, "Rugged Leather" },
+    { 1, 3000, 12400, 2, "Rugged Hide" }, { 1, 2750, 7040, 11, "Mageweave Cloth" },
+    { 1, 1800, 4260, 6, "Thick Leather" }, { 1, 1400, 1400, 7, "Morning Glory Dew" },
+    { 1, 1250, 3900, 5, "Dense Stone" }, { 1, 1000, 3600, 4, "Superior Healing Potion" },
+    { 1, 600, 1050, 3, "Scroll of Protection IV" }, { 1, 240, 240, 120, "Jagged Arrow" },
+    { 1, 0, 0, 1, "Blood-Stained Letter" }, { 1, 0, 0, 12, "Plagued Flesh Sample" },
+    { 2, 9640, 29600, 4, "Knight's Breastplate of the Bear" }, { 2, 5000, 47500, 5, "Essence of Undeath" },
+    { 2, 3936, 18600, 3, "Guard's Cloak" }, { 2, 3680, 19000, 2, "Regal Leggings of the Eagle" },
+    { 2, 3444, 17600, 2, "Ranger Gauntlets of the Falcon" },
+    { 2, 1250, 21500, 1, "Pattern: Flowing Gloves of the Gray Eagle" },
+    { 3, 28420, 28420, 2, "Band of the Silent Watch" }, { 3, 16284, 245000, 1, "Assassin's Blade" },
+    { 4, 61230, 1250000, 1, "Gravewarden's Maul" }, { 5, 48450, 48450, 1, "Ember of the First Forge" },
+  }) do
+    local quality, vendor, second, count, name = unpack(item)
+    names[index], total = name, total + vendor
+    sums["item:" .. index] = ("%d %d %d %d"):format(quality, vendor, second - vendor, count)
+  end
+  local game = newGame(setmetatable({ items = names }, { __index = spacing.LANGUAGES[1] }))
+  for _, expected in ipairs({
+    { "medium", false, 386, { 52, 200, 248, 200, 104, 80, 80 } },
+    { "medium", true, 502, { 52, 200, 248, 200, 104, 80, 80 } },
+    { "gigantic", false, 601, { 78, 296, 368, 296, 152, 116, 116 } },
+    { "gigantic", true, 816, { 78, 296, 368, 296, 152, 116, 116 } },
+  }) do
+    local size, hasTSM, width, heights = unpack(expected)
+    game.setSize(size)
+    game.switchTSM(hasTSM)
+    game.playSession(newSession(11520, false, { coins = 110550, items = total, itemSums = sums }))
+    for index, piece in ipairs(game.getPieces()) do
+      local list = game.openPiece(piece)
+      assert(list.width - width >= 0 and list.width - width <= 1 and list.height == heights[index],
+        ("piece %d at %s: %g by %g"):format(index, size, list.width, list.height))
+    end
   end
 end
 

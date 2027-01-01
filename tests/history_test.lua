@@ -277,7 +277,9 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
   local function textIn(parent, font)
     return find(font, function(object) return object.parent == parent and object.font == font end)
   end
-  list = find("list", function(object) return object.template == "WowScrollBoxList" end)
+  list = find("list", function(object)
+    return object.template == "WowScrollBoxList" and object.parent == window.content
+  end)
   local bestZone = textIn(window.content, "GoldStacksFontNormal")
   local bestFacts = find("best facts", function(object) return object.day and object.parent == window.content end)
   local function secondTextIn(first) -- the next one in the same font
@@ -290,7 +292,9 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
   local lowerNote = secondTextIn(leftOut)
   local lines = {}
   for _, object in ipairs(created) do
-    if object.atlas == "UI-Character-Info-ScrollLine-Long" then table.insert(lines, object) end
+    if object.atlas == "UI-Character-Info-ScrollLine-Long" and object.parent == window.content then
+      table.insert(lines, object)
+    end
   end
 
   -- The player
@@ -390,11 +394,7 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
     local best = words and { words }
       or { window.number.text, upper .. upperNote.text, lower .. lowerNote.text }
     if not window.light:IsVisible() then table.insert(best, "no light") end
-    for _, line in ipairs(lines) do
-      if line.parent == window.content then
-        expectEqual("a thin line", line:IsVisible(), #list.getRows() > 0)
-      end
-    end
+    for _, line in ipairs(lines) do expectEqual("a thin line", line:IsVisible(), #list.getRows() > 0) end
     return table.concat(best, " | ")
   end
 

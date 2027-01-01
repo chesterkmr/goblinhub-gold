@@ -196,6 +196,7 @@ local function newGame(options)
     ipairs = ipairs, pairs = pairs, next = next, type = type, tonumber = tonumber, table = table, math = math,
     CreateFrame = createFrame, UIParent = uiParent, UISpecialFrames = specialFrames, SlashCmdList = slashCommands,
     GetTime = getTime, GetServerTime = function() return game.serverTime end,
+    GetCursorPosition = function() return 0, 0 end, IsMouseButtonDown = function() return false end,
     UnitName = function() return "Anna" end, GetRealZoneText = function() return "Westfall" end,
     C_Timer = { NewTicker = newTicker, After = function(seconds, callback)
       after(seconds, function() call(callback) end)
@@ -412,6 +413,17 @@ local function newGame(options)
     return table.concat(lit, ", ")
   end
   function game.openHistory() ns.toggleHistory(tracker) end
+  -- Points at the first piece of the bar in the tracker until its list is there. Returns that list.
+  function game.openPiece()
+    local area = find("piece of the bar", function(object)
+      return object.parent == tracker.barBox and rawget(object, "takesMouse") and object:IsVisible()
+    end)
+    area.scripts.OnEnter(area)
+    game.pass(1) -- the clock of the server knows only full seconds
+    return find("list at the bar", function(object)
+      return object.template == "TooltipBackdropTemplate" and object.parent == tracker and object:IsVisible()
+    end)
+  end
   function game.closeWithX() click(window.closeButton) end
   function game.escape()
     if game.box.escape() then return end
@@ -2420,6 +2432,30 @@ for name, way in pairs({
     expectEqual("nothing lights up again" .. at, game.flashes(), "")
     expectEqual("no timer goes on" .. at, game.nextTimers(), 0)
   end
+end
+
+-- The list at a piece of the bar lies over a line of this window. With the mouse on it nobody reads here, so a new line
+-- comes in at once. With the mouse on the line itself it waits.
+for _, isOpen in ipairs({ true, false }) do
+  local game = open({ hasTSM = true }) -- with two columns that list is wider than the tracker
+  for _ = 1, 5 do game.loot(SILK) end
+  local window, tracker = game.GoldStacksLoot, game.GoldStacksTracker
+  game.drag(window, tracker:GetRight() + 8, SCREEN_HEIGHT - tracker:GetTop())
+  local list = isOpen and game.openPiece()
+  local row = window.list.getRows()[2]
+  local right = tracker:GetRight() + 20 - (row:GetLeft() + row:GetRight()) / 2 -- to a place near its left end
+  game.point(2, right)
+  if list then
+    assert(list:GetRight() > row:GetLeft() + 12 and list:GetTop() > row:GetTop() and list:GetBottom() < row:GetBottom(),
+      "the list at the bar does not lie over this line")
+    assert(list.strata == "HIGH" and window.strata == "MEDIUM", "the list at the bar lies below this window")
+    game.cover(true)
+  end
+  game.loot(SWORD)
+  game.nextTimers()
+  local name = isOpen and "on the list at the bar" or "on a line"
+  expectEqual("what waits with the mouse " .. name, game.new(), isOpen and "" or "1 new")
+  expectEqual("how many lines with the mouse " .. name, game.countRows(), isOpen and 6 or 5)
 end
 
 -- "Scrolled down", how "3 new" looks and where it stands: 17 for the arrow, 5, and 5 letters of 5, 6 more on each side

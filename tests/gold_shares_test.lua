@@ -2,7 +2,8 @@
 -- Loads GoldShares.lua with Sessions.lua and GoldSession.lua, the way the game does, and checks what each item and each
 -- rarity has brought in a session, what is known of a saved one, also of one from an older version, what a login makes
 -- of damaged sums, what the history keeps, and above all that no amount, no line and no entry depends on any of it.
--- Then which pieces the bar has and how wide each is. Also prints how large it gets in the saved file.
+-- Then which pieces the bar has, how wide each is, and the items of a list at one. Also prints how large it gets in the
+-- saved file.
 
 local standIns = dofile("tests/own_frames.lua")
 
@@ -841,6 +842,32 @@ for name, raritySums in pairs({
   ["without end"] = { [4] = math.huge }, ["no number"] = { [0] = 0 / 0 }, ["a quality that is none"] = { [9] = 70 },
 }) do
   expectPieces("damaged, " .. name, { coins = 5, items = 70, raritySums = raritySums or nil }, "coins 5, unknown 70")
+end
+
+-- The items of a list: those of one rarity, the most valuable first, then by the second value, then by the name or, as
+-- long as nobody knows that, by the item itself. Each is asked for once.
+do
+  local known = ns.readLoot({ coins = 0, items = 2610, itemSums = {
+    ["item:1"] = "2 300 0 3", ["item:2"] = "2 500 0 1", ["item:3"] = "2 300 -20 1", ["item:4"] = "2 300 50 7",
+    ["item:5"] = "2 0 0 2", ["item:6"] = "2 0 90 1", ["item:7"] = "2 300 0 1", ["item:8"] = "2 300 0 1",
+    ["item:9"] = "1 600 0 1", ["item:10"] = "? 10 0 1", ["item:11"] = "2 what is this",
+  } })
+  local NAMES, asked = { ["item:1"] = "Cloak", ["item:3"] = "Belt", ["item:7"] = "Apron" }, {}
+  local function ask(item)
+    asked[item] = (asked[item] or 0) + 1
+    return NAMES[item], 2, "picture of " .. item
+  end
+  local lines = {}
+  for index, line in ipairs(ns.listItems(known, 2, ask)) do
+    lines[index] = ("%s %s %d %d %d"):format(line.item:match("%d+"), line.name or "-", line.vendor, line.second,
+      line.count)
+    expectEqual("the picture of a line", line.icon, "picture of " .. line.item)
+    expectEqual("how often a line is asked for", asked[line.item], 1)
+  end
+  expectEqual("the items of a list", table.concat(lines, ", "), "2 - 500 500 1, 4 - 300 350 7, 7 Apron 300 300 1, "
+    .. "1 Cloak 300 300 3, 8 - 300 300 1, 3 Belt 300 280 1, 6 - 0 90 1, 5 - 0 0 2")
+  expectEqual("an item of another rarity", asked["item:9"], nil)
+  expectEqual("the items of a rarity that is not there", #ns.listItems(known, 4, ask), 0)
 end
 
 -- The bar in English is 233 wide, and no piece of it is narrower than 12.

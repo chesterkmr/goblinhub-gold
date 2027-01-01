@@ -1,6 +1,6 @@
 -- What each item and each rarity has brought in a session: counts it beside the amounts of GoldSession.lua, reads it
 -- from a session or from an entry of the gold history, and brings that of a saved session in order after a login. Also
--- says which pieces the bar of the tracker has, and how wide each of them is.
+-- says which pieces the bar of the tracker has, how wide each of them is, and which items the list at a piece has.
 -- Pure Lua: no WoW globals here, so all of it can be tested outside the game.
 --
 -- A session and an entry have two tables for it. GoldSession.lua says when one of them is missing.
@@ -225,6 +225,32 @@ function ns.getPieces(loot)
   end
   add("unknown", rest)
   return pieces
+end
+
+-- Returns what the list at the piece of a rarity shows: its items, each as { item, name, icon, vendor, second, count }.
+-- The most valuable by the vendor price comes first, among equals that with the higher second value, then the names
+-- decide. So what no vendor buys stands at the end.
+-- loot: from readLoot, with itemSums. ask(item): returns name, quality and picture of an item, as ns.askItem
+-- does. Called once for each item. vendor, second: copper for all pieces of it
+function ns.listItems(loot, quality, ask)
+  local items = {}
+  for item, text in pairs(loot.itemSums) do
+    local vendor, more, count, ownQuality = readSum(text)
+    if ownQuality == quality then
+      local name, _, icon = ask(item)
+      table.insert(items, {
+        item = item, name = name, icon = icon, vendor = vendor, second = vendor + more, count = count,
+      })
+    end
+  end
+  table.sort(items, function(one, other)
+    if one.vendor ~= other.vendor then return one.vendor > other.vendor end
+    if one.second ~= other.second then return one.second > other.second end
+    local name, otherName = one.name or one.item, other.name or other.item
+    if name ~= otherName then return name < otherName end
+    return one.item < other.item -- two items can have one name
+  end)
+  return items
 end
 
 -- Returns how wide the piece for each value is, in the same order: by its part of all of them, but never below least.

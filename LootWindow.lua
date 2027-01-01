@@ -636,9 +636,10 @@ local function letIn()
 end
 
 -- Whether the player is reading in the list. Then nothing in it may move, and what is new waits. A list without a line
--- has nothing that could move.
+-- has nothing that could move. While the list at the bar of the tracker lies over this one, the mouse on that does not
+-- count.
 local function isReading()
-  return not isEmpty and (not list:IsAtBegin() or list:IsMouseOver())
+  return not isEmpty and (not list:IsAtBegin() or list:IsMouseOver() and not ns.isOnRarityList())
 end
 
 local function hasWaiting()

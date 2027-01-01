@@ -1,15 +1,22 @@
--- What more the tests of the gold tracker need, added to the stand-ins of own_frames.lua and session_frames.lua.
+-- What more the tests of the gold tracker need, added to the stand-ins of own_frames.lua and session_frames.lua: some
+-- words, the bar of the tracker while it glides, and for the list at a piece of it the time by tenths of a second, the
+-- mouse with its wheel where one window lies over another, and a tooltip that hangs on that list.
 -- Not a test of its own.
 
 local standIns = ...
 
 -- Everything of the game that only the gold tracker needs, for the globals of a test: the words for a length of time,
--- and two of the list of loot, for an item that no vendor buys and for one that is still loading.
+-- two of the list of loot, for an item that no vendor buys and for one that is still loading, and the rarities.
 function standIns.newGoldGlobals()
-  return {
+  local globals = {
     HOURS_ABBR = "%d |4Hr:Hr;", MINUTES_ABBR = "%d |4Min:Min;", TIME_UNIT_DELIMITER = " ",
     LESS_THAN_ONE_MINUTE = "< 1 minute", ITEM_UNSELLABLE = "No sell price", SEARCH_LOADING_TEXT = "Loading...",
   }
+  for index, name in ipairs({ "Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Artifact", "Heirloom",
+    "WoW Token" }) do
+    globals["ITEM_QUALITY" .. index - 1 .. "_DESC"] = name
+  end
+  return globals
 end
 
 -- How far each bar of the tracker is filled at this moment. The client lets one glide to its value over the next
@@ -39,6 +46,191 @@ function standIns.addBars(created, Own)
       end
     end
   end
+end
+
+-- The clock of a test and C_Timer, which both go by tenths of a second. Returns {
+--   getTime, C_Timer: for the globals
+--   callBack(): the next frame of the game, without any time: calls back all whose time has come, but not those that
+--     were added meanwhile, and returns how many there were
+--   jump(seconds): so much time at once, after which each ticker runs once
+--   wait(seconds, onFrame): goes on by tenths of a second, each of them a frame of the game. onFrame: runs at the
+--     beginning of each, may be left out
+--   countTickers()
+-- }
+function standIns.newTimers()
+  local timers, tenths, waiting, tickers = {}, 10000, {}, {}
+  function timers.getTime() return tenths / 10 end
+  local function toDue(seconds) return tenths + seconds * 10 - 1e-6 end
+  timers.C_Timer = standIns.strict("C_Timer", {
+    After = function(seconds, callback) table.insert(waiting, { due = toDue(seconds), callback = callback }) end,
+    NewTicker = function(seconds, callback)
+      local ticker = { due = toDue(seconds), seconds = seconds, callback = callback }
+      table.insert(tickers, ticker)
+      return { Cancel = function() ticker.isCancelled = true end }
+    end,
+  })
+  function timers.callBack()
+    local due, later = {}, {}
+    for _, timer in ipairs(waiting) do table.insert(timer.due <= tenths and due or later, timer) end
+    waiting = later
+    for _, timer in ipairs(due) do timer.callback() end
+    return #due
+  end
+  local function runTickers(isJump)
+    local running = {}
+    for _, ticker in ipairs(tickers) do
+      if not ticker.isCancelled then table.insert(running, ticker) end
+    end
+    tickers = running
+    for _, ticker in ipairs({ unpack(running) }) do
+      if not ticker.isCancelled and (isJump or ticker.due <= tenths) then
+        ticker.due = toDue(ticker.seconds)
+        ticker.callback()
+      end
+    end
+  end
+  function timers.jump(seconds)
+    tenths = tenths + seconds * 10
+    runTickers(true)
+  end
+  function timers.wait(seconds, onFrame)
+    for _ = 1, math.floor(seconds * 10 + 0.5) do
+      tenths = tenths + 1
+      if onFrame then onFrame() end
+      timers.callBack()
+      runTickers()
+    end
+  end
+  function timers.countTickers()
+    local count = 0
+    for _, ticker in ipairs(tickers) do
+      if not ticker.isCancelled then count = count + 1 end
+    end
+    return count
+  end
+  return timers
+end
+
+-- The mouse by its place on the screen, for a test in which something of ours lies over another window of ours. What
+-- hears of it is the uppermost frame there: first the strata counts, which a frame has from what it lies in, then the
+-- level. Nothing below it hears of the same thing, but what it does not take goes on to what lies below.
+-- Not seen in the game: that the wheel goes on like this to the next frame that wants it, in the end to the camera.
+-- created, Own: from newFrames. edgesOf: from addPlaces. moveMouse: from newMouse
+-- Returns the mouse: x and y, its place, nil while it is away from everything, and
+--   move(object, right, down): to the middle of this frame or text, or so far from it
+--   leave(): far away
+--   nextFrame(): what lies under it by now hears of it. Nothing if that is still the same.
+--   find(what): the frame under it that takes this: "mouse", "clicks" or "wheel". Nil for none
+--   turn(value): one notch of the wheel, 1 up and -1 down. Returns "camera" if nobody wants it
+--   click(): the left button. Returns what has heard of it, nil for the world
+--   drag(): the left button is held and moved. Returns the window that goes along, nil for none
+--   isHeld: whether the left button is held, for a test to change
+local STRATAS = { MEDIUM = 1, HIGH = 2 }
+function standIns.newMouseOnTop(created, Own, edgesOf, moveMouse)
+  local mouse = { isHeld = false }
+  function Own:EnableMouseWheel(isEnabled) self.takesWheel = isEnabled end
+  local function getStrata(object)
+    while object do
+      if rawget(object, "strata") then return STRATAS[object.strata] end
+      object = rawget(object, "parent")
+    end
+    return 0
+  end
+  local function isIn(object)
+    local left, right, top, bottom = edgesOf(object)
+    if not left or not mouse.x then return false end
+    return mouse.x >= left and mouse.x <= right and mouse.y >= bottom and mouse.y <= top
+  end
+  function Own:IsMouseOver() return isIn(self) end
+
+  local TAKES = { mouse = "takesMouse", clicks = "takesClicks", wheel = "takesWheel" }
+  function mouse.find(what)
+    local found, strata
+    for _, object in ipairs(created) do
+      if rawget(object, TAKES[what]) and object:IsVisible() and isIn(object)
+        and not (rawget(object.parent, "getRows") and not isIn(object.parent)) then -- the list cuts its rows off
+        local own = getStrata(object)
+        if not found or own > strata or own == strata and object:GetFrameLevel() >= found:GetFrameLevel() then
+          found, strata = object, own
+        end
+      end
+    end
+    return found
+  end
+  function mouse.nextFrame()
+    local focus = mouse.find("mouse")
+    if focus == mouse.focus then return end
+    mouse.focus = focus
+    moveMouse(focus)
+  end
+  function mouse.move(object, right, down)
+    assert(object:IsVisible(), "the mouse goes to something that nobody can see")
+    local leftEdge, rightEdge, topEdge, bottomEdge = edgesOf(object)
+    mouse.x, mouse.y = (leftEdge + rightEdge) / 2 + (right or 0), (topEdge + bottomEdge) / 2 - (down or 0)
+    mouse.nextFrame()
+  end
+  function mouse.leave()
+    mouse.x, mouse.y = nil, nil
+    mouse.nextFrame()
+  end
+  function mouse.turn(value)
+    local frame = mouse.find("wheel")
+    if not frame then return "camera" end
+    if rawget(frame, "getRows") then frame:OnMouseWheel(value) else frame.scripts.OnMouseWheel(frame, value) end
+  end
+  function mouse.click()
+    local frame = mouse.find("clicks")
+    local onClick = frame and not frame.isDisabled and frame.scripts.OnClick
+    if onClick then onClick(frame, "LeftButton", false) end
+    return frame
+  end
+  function mouse.drag()
+    local frame = mouse.find("clicks")
+    if not frame or frame.dragButton ~= "LeftButton" then return end
+    frame.scripts.OnDragStart(frame, "LeftButton")
+    return frame
+  end
+  return mouse
+end
+
+-- Of the game's list at a piece of the bar: the wheel, which moves twice the step for each notch, and its scroll bar,
+-- which is there only if there is something to scroll, and takes the mouse. Blizzard_SharedXML/Shared/Scroll/
+-- ScrollController.lua:73-93, ScrollBar.lua:261-265. Call it with the globals of newHistoryGlobals.
+function standIns.addWheel(globals)
+  local initList = globals.ScrollUtil.InitScrollBoxListWithScrollBar
+  function globals.ScrollUtil.InitScrollBoxListWithScrollBar(list, scrollBar, view)
+    initList(list, scrollBar, view)
+    function list.OnMouseWheel(_, value) list.scroll(-value * 2 * view.step / view.rowHeight) end
+    list.takesWheel = true
+    local isVisible = scrollBar.IsVisible
+    function scrollBar.IsVisible()
+      local _, _, count = list.takeCost()
+      return isVisible(scrollBar) and count * (view.rowHeight or 0) > (list.height or 0)
+    end
+    scrollBar:SetSize(8, nil)
+    scrollBar:EnableMouse()
+  end
+end
+
+-- The tooltip of a line hangs on the list, in which the line lies deeper than any other tooltip of ours in its window.
+local newTooltip = standIns.newTooltip
+function standIns.newTooltip(gold)
+  local globals, tooltip = newTooltip(gold)
+  local gameTooltip = globals.GameTooltip
+  globals.GameTooltip = setmetatable({}, {
+    __index = function(_, name)
+      if name ~= "SetPoint" then return gameTooltip[name] end
+      return function(_, point, relativeTo, ...)
+        if rawget(relativeTo, "template") ~= "TooltipBackdropTemplate" then
+          return gameTooltip:SetPoint(point, relativeTo, ...)
+        end
+        gameTooltip:SetPoint(point, tooltip.owner, ...)
+        tooltip.relativeTo = relativeTo
+      end
+    end,
+    __newindex = function(_, name) error("the addon sets GameTooltip." .. tostring(name), 2) end,
+  })
+  return globals, tooltip
 end
 
 -- The client's texts about loot, from GlobalStrings/<language>.lua in github.com/Ketho/BlizzardInterfaceResources,

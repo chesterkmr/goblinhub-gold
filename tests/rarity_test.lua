@@ -46,20 +46,20 @@ local function start(options)
   return game
 end
 
--- A piece for the coins and one for each rarity
+-- Which pieces the bar has, and where each of them ends
 
 do
   local game = start()
-  expectEqual("just started", game.look(), "")
+  expectEqual("before any loot", game.look(), "")
   game.lootCoins(50 * SILVER)
   expectEqual("the first coins", game.settle(), "Coins 216.0")
   game.loot(JAW)
   game.loot(SWORD)
-  expectEqual("three rarities", game.settle(), "Coins 108.0, Poor 151.2, Rare 216.0")
+  expectEqual("coins, a gray item and a blue one", game.settle(), "Coins 108.0, Poor 151.2, Rare 216.0")
   game.loot(LETTER)
-  expectEqual("only what no vendor buys", game.settle(), "Coins 108.0, Poor 151.2, Rare 216.0")
+  expectEqual("and a letter without a price", game.settle(), "Coins 108.0, Poor 151.2, Rare 216.0")
   for _ = 1, 4 do game.loot(SWORD) end
-  expectEqual("rare is worth most", game.settle(), "Coins 49.1, Poor 68.7, Rare 216.0")
+  expectEqual("five blue ones", game.settle(), "Coins 49.1, Poor 68.7, Rare 216.0")
   expectEqual("the amounts", game.amounts(), "5000 17000 22000")
 
   -- A press on any piece reaches the window, which can then be dragged.
@@ -83,7 +83,7 @@ do -- as many as there are, whatever comes first
   end
 end
 
-do -- "A tiny piece"
+do -- a piece that would be too narrow to point at
   local game = start()
   game.lootCoins(99 * SILVER)
   game.loot(FANG)
@@ -111,10 +111,10 @@ do -- auction prices change nothing
     game.loot(BELT)
     return game.settle(), game.session().secondMore
   end
-  expectEqual("without auction prices", play(false), "Coins 108.0, Uncommon 216.0")
+  expectEqual("while they are off", play(false), "Coins 108.0, Uncommon 216.0")
   local bar, more = play(true)
   expectEqual("the auction price counts elsewhere", more, 10 * GOLD - 50 * SILVER)
-  expectEqual("with auction prices", bar, "Coins 114.0, Uncommon 228.0") -- the word "Auction" is two letters of 6 wider
+  expectEqual("once they are on", bar, "Coins 114.0, Uncommon 228.0") -- the word "Auction" is two letters of 6 wider
 end
 
 -- Colors
@@ -138,7 +138,7 @@ do
   expectEqual("another color while closed", game.look(), before)
 end
 
--- The bar in each state
+-- Paused, in the small form and without a session
 
 do
   local game = newGame(nil, "login")
@@ -163,7 +163,7 @@ do
   expectEqual("the next session", game.look(), "")
 end
 
-do -- only coins count in this language, also in a session that has items from another one
+do -- a language in which only coins are counted, and a session that has items from another one
   local game = start()
   game.lootCoins(50 * SILVER)
   game.loot(SWORD)
@@ -171,9 +171,9 @@ do -- only coins count in this language, also in a session that has items from a
   expectEqual("only coins in Korean", game.look(), "Coins 216.0")
 end
 
--- New loot moves the bar
+-- How the bar glides to what was looted
 
-do -- the first green item
+do -- a rarity that the bar did not have before
   local game = start()
   game.lootCoins(100 * SILVER)
   game.loot(JAW)
@@ -205,7 +205,7 @@ do -- the first green item
   game.look()
   game.glide(0.5)
   game.look()
-  expectEqual("at the end", game.settle(), "Coins 74.5, Poor 126.6, Uncommon 163.9, Rare 186.2, Epic 216.0")
+  expectEqual("with all of them", game.settle(), "Coins 74.5, Poor 126.6, Uncommon 163.9, Rare 186.2, Epic 216.0")
 end
 
 do -- what stands at once
@@ -239,7 +239,7 @@ do -- what stands at once
   assert(game.isGliding(), "a tick of the clock ends the glide")
 end
 
--- Items whose rarity nobody knows
+-- Items without a known rarity
 
 -- A session as an older version has left it: with its lines, and without the sums for items and rarities.
 local OLD_LOOT = "Coins 86.4, Poor 121.0, Common 155.5, Rare 181.4, Epic 216.0"
@@ -382,6 +382,22 @@ for _, arrival in ipairs({ "login", "reload" }) do
   expectOver("after the end", game.history()[1])
 end
 
+do -- no coins and no known rarity: the stripes have the whole bar, until something comes before them
+  local game = start()
+  game.loot(JAW)
+  game.loot(SWORD)
+  game.pass(120)
+  local saved = game.leave()
+  saved.character.session.itemSums, saved.character.session.raritySums = nil, nil
+  game = newGame(saved, "reload", { unloaded = newUnloaded() })
+  expectEqual("only stripes", game.look(), "unknown 216.0")
+  game.answer(SWORD)
+  game.nextFrame()
+  expectEqual("one rarity before them", game.settle(), "Rare 129.6, unknown 216.0")
+  game.lootCoins(50 * SILVER)
+  expectEqual("and coins", game.settle(), "Coins 108.0, Rare 172.8, unknown 216.0")
+end
+
 do -- an item that is coming while the session ends
   local game = newGame(OLDER, "reload", { unloaded = newUnloaded() })
   game.answer(SWORD)
@@ -414,7 +430,7 @@ do -- an older version has counted a crown and another sword in between, in a se
     table.insert(session.lines, ("1797855500 %d - 1 item:%d::::::::14:1491:::::::::"):format(ITEMS[id][2], id))
   end
   game = newGame(saved, "reload", { unloaded = { [CROWN] = true } })
-  expectEqual("an older version in between", game.look(), "Coins 102.9, Rare 164.6, unknown 216.0")
+  expectEqual("played with the version before", game.look(), "Coins 102.9, Rare 164.6, unknown 216.0")
   expectEqual("no question for what is known", game.asked[SWORD], nil)
   game.answer(CROWN)
   game.nextFrame()
@@ -442,7 +458,7 @@ for _, name in ipairs({ "askItem", "awaitItems", "getUnknownItems", "setRarity" 
   expectEqual("the new session with a broken " .. name, game.amounts(), "300 0 300")
 end
 
--- Pointing at a piece
+-- How a list opens
 
 -- Five pieces that are nearly equally wide. In silver: 100 in coins, 110, 100, 100 and 90
 local function startFive(options)
@@ -473,7 +489,7 @@ local function expectClosed(name, game)
   game.settle()
 end
 
-do -- a green piece
+do -- the mouse comes to a piece and stays
   local game = startFive()
   game.pointAtPiece(4)
   game.lit = "Uncommon"
@@ -481,10 +497,10 @@ do -- a green piece
   game.wait(0.1)
   assert(not game.isOpen(), "the list comes too early")
   game.wait(0.1)
-  expectEqual("a green piece", game.read(), "Uncommon 20% 10000c\nSell Price\nItem 3 x2 10000c")
+  expectEqual("the list of what is green", game.read(), "Uncommon 20% 10000c\nSell Price\nItem 3 x2 10000c")
 end
 
-do -- across the bar, from the right end to the left and on
+do -- the mouse only passes, from the right end to the left and on
   local game = startFive()
   game.pointAtPiece(5)
   game.wait(0.1)
@@ -502,7 +518,7 @@ do -- across the bar, from the right end to the left and on
   assert(game.read():find("^Common "), "the list waits anew for each piece")
 end
 
-do -- from piece to piece
+do -- the mouse goes on to another piece while the list is open
   local items = {}
   for id = 101, 120 do items[id] = { 0, id, "Claw " .. id } end
   local game = startFive({ items = items })
@@ -527,12 +543,12 @@ do -- from piece to piece
   expectEqual("from the piece into its list and back", game.read(), read)
 end
 
-do -- an empty bar
+do -- a bar without any piece
   local game = start()
   game.mouse.move(game.barBox)
   game.wait(1)
   assert(not game.isOpen() and game.mouse.find("clicks") == game.window, "something happens at an empty bar")
-  expectClosed("an empty bar", game)
+  expectClosed("a bar without any piece", game)
 end
 
 do -- while a window of ours is dragged
@@ -588,7 +604,7 @@ do -- the light follows a bar that still glides, and its motion is only for the 
   expectEqual("the list and the bar at its end", game.read(), "Rare 7% 9000c\nSell Price\nItem 4 x3 9000c")
 end
 
--- How a list closes
+-- What closes a list
 
 -- Everything that closes a list at once. isPaused: only in a session that runs or that is paused, nil for both
 local function clickX(game) game.window.closeButton.scripts.OnClick(game.window.closeButton, "LeftButton", false) end
@@ -603,20 +619,20 @@ local WAYS = {
   ["Reset"] = { act = function(game) game.press("Reset") end },
   ["History"] = { act = function(game) game.press("History") end },
   ["the button for the loot"] = { act = function(game) game.pressList() end },
-  ["another dungeon"] = { isPaused = false, act = function(game)
+  ["the door of a dungeon"] = { isPaused = false, act = function(game)
     game.goTo(STRATHOLME)
     expectEqual("behind the door", game.look(), "")
   end },
   ["another word on the button"] = { isPaused = true, act = function(game) game.goTo(STRATHOLME) end },
-  ["the interface hidden"] = { act = function(game) game.uiParent:Hide() end, undo = function(game)
+  ["the whole interface goes"] = { act = function(game) game.uiParent:Hide() end, undo = function(game)
     game.uiParent:Show()
     game.mouse.focus = nil -- the same piece appears under the mouse
   end },
   ["another text size"] = { act = function(game) game.choose("gigantic") end },
   ["colorblind mode"] = { act = function(game) game.trigger(nil, "colorblindMode") end },
-  ["auction prices"] = { act = function(game) game.switchTSM(true) end },
+  ["auction prices switched on"] = { act = function(game) game.switchTSM(true) end },
   ["a very large amount"] = { isPaused = false, act = function(game) game.lootCoins(900000 * GOLD) end },
-  ["100 hours"] = { isPaused = false, act = function(game) game.pass(100 * 3600) end },
+  ["the 100th hour"] = { isPaused = false, act = function(game) game.pass(100 * 3600) end },
 }
 for name, way in pairs(WAYS) do
   for _, isPaused in ipairs({ false, true }) do
@@ -639,14 +655,14 @@ for name, way in pairs(WAYS) do
   end
 end
 
-do -- dragged by the bar
+do -- the player drags the window by a piece
   local game = startFive()
   game.open("Poor")
   expectEqual("what a drag on the bar moves", game.mouse.drag(), game.window)
   assert(game.window.isMoving and not game.isOpen(), "the list stays during a drag")
   game.window.scripts.OnDragStop(game.window)
   game.wait(1)
-  expectClosed("dragged by the bar", game)
+  expectClosed("after a drag by a piece", game)
 end
 
 do -- the mouse leaves both, for a shorter and for a longer time
@@ -665,7 +681,7 @@ do -- the mouse leaves both, for a shorter and for a longer time
     game.wait(0.3)
     game.mouse.move(game.list)
     game.wait(0.1)
-    expectEqual("a short way out", game.read(), read)
+    expectEqual("the mouse away for 0.3 seconds", game.read(), read)
   end
   -- While the scroll bar is dragged, the mouse may be anywhere.
   game.mouse.isHeld = true
@@ -696,7 +712,7 @@ do -- a zone that changes nothing for a paused session leaves the list there
   expectEqual("another zone in a pause", game.read(), read)
 end
 
--- What stands in the list
+-- Head, lines and sentences
 
 do
   local game = start({ items = { [21] = { 0, 2 * SILVER, "Cracked Jaw" }, [22] = { 0, 10 * SILVER, "Old Bone" },
@@ -708,11 +724,11 @@ do
   game.loot(22, 2)
   game.loot(23)
   expectEqual("Poor", game.open("Poor"), "Poor 54% 5400c\nSell Price\nOld Bone x3 3000c\nCracked Jaw x12 2400c")
-  expectEqual("one piece of it", game.open("Rare"), "Rare 30% 3000c\nSell Price\nBlue Sword 3000c")
+  expectEqual("a single blue item", game.open("Rare"), "Rare 30% 3000c\nSell Price\nBlue Sword 3000c")
   expectEqual("coins", game.open("Coins"), "Coins 16% 1600c\nOnly looted coins count, not quests or sales.")
 end
 
-do -- nothing for it at a vendor, the same value, and the same name twice
+do -- two without a vendor price, and two with the same value and the same name
   local game = start({ items = { [31] = { 2, 0, "Ancient Map" }, [32] = { 2, 500, "Belt" }, [33] = { 2, 250, "Apron" },
     [34] = { 2, 500, "Belt" }, [35] = { 2, 0, "Zebra Hide" } } })
   for _, id in ipairs({ 35, 34, 31, 32 }) do game.loot(id) end
@@ -721,7 +737,7 @@ do -- nothing for it at a vendor, the same value, and the same name twice
     .. "Belt 500c\nAncient Map No sell price\nZebra Hide No sell price")
 end
 
-do -- more than eight
+do -- when the list has a scroll bar
   local items = {}
   for id = 101, 120 do items[id] = { 1, id, "Kind " .. id } end
   local game = start({ items = items })
@@ -738,7 +754,7 @@ do -- more than eight
   assert(scrollBar:IsVisible(), "no scroll bar with twenty")
 end
 
-do -- nearly everything
+do -- shares that are close to all and to nothing
   local game = start()
   game.lootCoins(998)
   game.loot(FANG, 2)
@@ -808,11 +824,11 @@ do
   expectEqual("the sums of both columns", second, 2400 + 100 + 200)
   game.switchTSM(false)
   -- What was worth more at the auction house still comes first of two that are equal.
-  expectEqual("switched off", game.open("Common"), "Common 57% 400c\nSell Price\nWool x2 200c\nLinen x2 200c\n"
+  expectEqual("with them off again", game.open("Common"), "Common 57% 400c\nSell Price\nWool x2 200c\nLinen x2 200c\n"
     .. "Recipe x2 No sell price\nOld Letter x2 No sell price")
 end
 
--- Lists without items
+-- Pieces that have a sentence in place of lines
 
 do
   local game = start()
@@ -836,9 +852,9 @@ do
     .. "These items were deleted. Only your last 100 sessions keep theirs.")
 end
 
--- List and bar stand still
+-- Nothing moves while a list is open
 
-do -- loot while reading
+do -- new loot meanwhile
   local game = startFive()
   game.pass(50)
   local bar, read = game.look(), game.open("Uncommon")
@@ -850,7 +866,7 @@ do -- loot while reading
   expectEqual("the bar while reading", game.settle(), bar)
   expectEqual("the list while reading", game.read(), read)
   expectEqual("the amounts while reading", game.amounts(), "10000 79000 89000")
-  expectEqual("another piece after new loot", game.open("Common"), "Common 20% 10000c\nSell Price\nItem 2 x5 10000c")
+  expectEqual("the next piece, as it was read", game.open("Common"), "Common 20% 10000c\nSell Price\nItem 2 x5 10000c")
   game.mouse.leave()
   game.wait(0.4)
   game.lit = nil
@@ -861,7 +877,7 @@ do -- loot while reading
   expectEqual("the list after reading", game.open("Uncommon"), "Uncommon 28% 25000c\nSell Price\nItem 3 x5 25000c")
 end
 
-do -- a price arrives
+do -- the price of a late item meanwhile
   local game = startFive({ unloaded = { [CROWN] = true } })
   game.loot(CROWN, 2)
   local bar, read = game.look(), game.open("Poor")
@@ -877,7 +893,7 @@ do -- a price arrives
   expectEqual("its list", game.open("Legendary"), "Legendary 17% 10000c\nSell Price\nItem 6 x2 10000c")
 end
 
--- The wheel, lines, clicks and drags
+-- What the mouse can do on the list
 
 do
   local items = {}
@@ -912,8 +928,14 @@ do
     expectEqual("the wheel back on " .. name, mouse.turn(1), nil)
     expectEqual("one line up on " .. name, firstLine(), "Kind 101")
   end
+  local scrollBar = game.scrollBox.scrollBar
+  scrollBar.clickArrow(1)
+  expectEqual("one line down with the lower arrow of the scroll bar", firstLine(), "Kind 102")
+  expectEqual("and none of the lines is cut", #game.scrollBox.getRows(), 8)
+  scrollBar.clickArrow(-1)
+  expectEqual("one line up with the upper arrow", firstLine(), "Kind 101")
   for _ = 1, 30 do expectEqual("the wheel down to the end", mouse.turn(-1), nil) end
-  expectEqual("at the end", firstLine(), "Kind 113")
+  expectEqual("after the last notch", firstLine(), "Kind 113")
   game.open("Coins")
   expectEqual("where nothing can scroll", mouse.turn(-1), nil)
   mouse.move(game.list)
@@ -969,7 +991,7 @@ do -- a line: its light, its tooltip and its letters
   expectBeside("a tooltip at the right edge", false)
 end
 
-do -- a click above Reset
+do -- the list lies over Reset, and the player clicks there
   local game = startFive()
   game.pass(60)
   game.open("Poor")
@@ -1025,7 +1047,7 @@ do -- an error in the counting has left a piece whose items nobody knows
   expectClosed("a piece that the list does not know", game)
 end
 
--- Where the list hangs
+-- Its place on the screen, and its size
 
 local function getListHeight(rows, scale)
   return 8 + (14 * scale + 4) + (10 * scale + 4) + 8 + rows * math.max(24, math.ceil(14 * scale + 8)) + 8
@@ -1241,10 +1263,10 @@ local function expectArrow(name, game)
   expectEqual(name .. ", the small form", game.window.smallBody:IsShown(), isSmall)
 end
 
-do -- a whole session, without one that runs
+do -- all that is known of a saved session, while none runs
   local game = startSaved()
   game.clickSaved(VALE)
-  expectEqual("a whole session", game.readTracker(), WHOLE .. "No session running\n[Back]")
+  expectEqual("everything about it", game.readTracker(), WHOLE .. "No session running\n[Back]")
   expectEqual("its bar", game.settle(), WHOLE_BAR)
   assert(not game.isGliding(), "the bar glides")
   expectEqual("the list at a piece of it", game.open("Uncommon"), "Uncommon 33% 10000c\nSell Price\nItem 3 x2 10000c")
@@ -1276,7 +1298,7 @@ do -- only the total is known, and nothing there is "--"
   game.clickSaved(VALE)
   local TOTAL_ONLY = "Saved Session\n42800c per hour\nStranglethorn Vale\nAn older version saved only the total.\n"
     .. "12/21/26 42 Min Anna Incomplete\nCoins (gray)\nItems (gray)\nSell Price\nTotal 30000c\n"
-  expectEqual("only the total", game.readTracker(), TOTAL_ONLY .. "Auction (gray)\nNo session running\n[Back]")
+  expectEqual("from an older version", game.readTracker(), TOTAL_ONLY .. "Auction (gray)\nNo session running\n[Back]")
   assert(not game.hasBar(), "a bar of a session of which only the total is known")
   game.mouse.move(game.barBox.parent, 0, -40)
   game.wait(1)
@@ -1287,7 +1309,7 @@ do -- only the total is known, and nothing there is "--"
   assert(game.readTracker():find("\nTotal 2000c\nAuction (gray)\n", 1, true), "a damaged auction value")
   game.switchTSM(false)
   game.clickSaved(VALE)
-  expectEqual("only the total, without auction prices", game.readTracker(),
+  expectEqual("from an older version, auction prices off", game.readTracker(),
     TOTAL_ONLY .. "No session running\n[Back]")
 end
 
@@ -1317,7 +1339,7 @@ do -- saved where only coins are counted, and looked at there and elsewhere
   expectEqual("items of another language", game.readTracker(), WHOLE .. "No session running\n[Back]")
 end
 
-do -- auction prices: with and without an auction value, and switched meanwhile
+do -- sessions with and without an auction value, and the switch for it meanwhile
   local function market(tsm)
     tsm.run()
     tsm.prices["i:" .. linkOf(BELT)] = 2 * GOLD
@@ -1356,7 +1378,7 @@ do -- auction prices: with and without an auction value, and switched meanwhile
   game.switchTSM(true)
   expectEqual("switched on meanwhile", game.readTracker(), WITH)
   expectEqual("still the same size and place", game.place(), place)
-  -- A saved session without an auction value has one column.
+  -- One that was saved without an auction value has one column.
   game.lit = nil
   game.history()[1].secondMore = nil
   game.clickSaved(2)
@@ -1384,7 +1406,7 @@ do -- another text size and colorblind mode
   expectEqual("the same place after all of it", game.place(), before)
 end
 
--- Nothing in it can be changed
+-- What takes a click there, and that looking changes nothing
 
 do
   local game = startSaved()
@@ -1409,7 +1431,7 @@ do
   end
   expectEqual("nothing has changed by looking", standIns.describe({ game.history(), game.session() }), before)
 
-  -- Two quick clicks on Back
+  -- The player clicks twice on Back.
   game.mouse.move(game.saved.back)
   expectEqual("the first click", game.mouse.click(), game.saved.back)
   local button = game.mouse.click()
@@ -1443,7 +1465,7 @@ do -- All sessions are looked at again and again, in every way, and then the cha
   expectEqual("every session after looking at it", play(true), play(false))
 end
 
--- The present goes on
+-- What the present session does meanwhile
 
 for _, isPaused in ipairs({ false, true }) do
   local game = startSaved({ unloaded = { [CROWN] = true } })
@@ -1564,7 +1586,7 @@ do -- paused, and in another dungeon a click on its button begins a new one
   game.clickSaved(VALE)
   local read = game.readTracker()
   game.goTo(STRATHOLME)
-  expectEqual("paused in another dungeon", game.readTracker(), read)
+  expectEqual("behind the door of a dungeon", game.readTracker(), read)
   expectEqual("nothing is saved by that", #game.history(), 2)
   game.press("Back")
   local now = game.readTracker()
@@ -1613,7 +1635,8 @@ do -- What the present one has does not show in the saved one: its width only as
   expectEqual("pale again", line.alpha, 0.65)
 end
 
-do -- The window gets wider for the 100th hour of the present session. Number, place and facts stay in its middle.
+do -- The window gets wider for the 100th hour of the present session. Number, place and facts stay in its middle, and
+  -- bar and rows fill it as after another click.
   local game = startSaved({ texts = { QUEUED_STATUS_SUSPENDED = ("x"):rep(20) } })
   game.press("Start")
   game.pass(100 * 3600 - 1)
@@ -1631,6 +1654,23 @@ do -- The window gets wider for the 100th hour of the present session. Number, p
   assert(game.window.width > width, "the window does not get wider")
   expectMiddle()
   assert(game.readTracker():find("\nRunning, 100:00:00\n", 1, true), "the time of the present session")
+  -- The bar with all that answers to the mouse, and where every text of the tracker stands
+  local function see()
+    local places = { game.settle() }
+    for _, object in ipairs(game.created) do
+      local parent = object.text and object.text ~= "" and object.font and object:IsVisible() and object.parent
+      while parent and parent ~= game.window.content do parent = rawget(parent, "parent") end
+      if parent then
+        local left, right, top = game.edgesOf(object)
+        table.insert(places, ("%s %.2f %.2f %.2f"):format(object.text, left, right, top))
+      end
+    end
+    return table.concat(places, "\n")
+  end
+  local seen = see()
+  game.press("Back")
+  game.clickSaved(VALE)
+  expectEqual("everything after the 100th hour", seen, see())
 end
 
 do -- What is wider than the window gets smaller letters, and none of it is cut.
@@ -1693,7 +1733,7 @@ do -- rarities of older loot that the game tells while a saved session is shown
   expectEqual("the bar of the present one", game.look(), OLD_LOOT)
 end
 
-do -- the 20th and the 100th session: what is shown stays, and the next click shows what is kept
+do -- 99 newer ones, so this one loses its items: what is shown stays, and the next click shows what is kept
   local game = startSaved()
   local kept, entry = #game.history()[VALE].lines, game.history()[VALE]
   assert(kept > 0 and entry.itemSums, "nothing is kept of the session")
@@ -1804,7 +1844,7 @@ eachForm(function(case, at)
       assert(not game.window.state.isOpen, "it counts as open" .. at)
       game.toggle()
     end
-    expectArrow("the way back" .. at, game)
+    expectArrow("back again" .. at, game)
     local isSmall = way.isSmall or case.isSmall
     expectEqual("the form" .. at, game.window.state.isSmall == true, isSmall)
     if isSmall and not case.isSmall then game.clickArrow("Maximize") end
@@ -1894,7 +1934,7 @@ do -- what does not lead back: Escape, the history closed, the interface hidden 
   expectEqual("no row is lit after all of it", game.litRows(), "")
 end
 
-do -- a click while a list at the bar is open, of the present session and of a saved one
+do -- a click in the history with an open list at the bar, of the present session and of a saved one
   local game = startSaved()
   game.press("Start")
   game.lootCoins(50 * SILVER)
@@ -1924,7 +1964,7 @@ do -- a click while a list at the bar is open, of the present session and of a s
   expectClosed("after Back", game)
 end
 
-do -- right after Reset: the very session that Reset has saved, and back to its words
+do -- the very session that Reset has just saved, and back to its words
   local game = startSaved()
   local read = game.readTracker()
   game.clickSaved(DUSKWOOD)
@@ -2212,7 +2252,7 @@ end
 
 do -- lines that do not tell everything: more than the list has kept, one that is damaged, and another sum
   for name, damage in pairs({
-    ["more than 1,000 finds"] = function(entry) entry.isCut = true end,
+    ["a list that was cut"] = function(entry) entry.isCut = true end,
     ["a line that is lost"] = function(entry) table.remove(entry.lines, 2) end,
     ["a line that cannot be read"] = function(entry) entry.lines[2] = "damaged" end,
     ["another sum"] = function(entry) entry.copper = entry.copper + 1 end,

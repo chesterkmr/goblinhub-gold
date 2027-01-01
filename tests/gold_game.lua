@@ -443,7 +443,7 @@ function standIns.newGoldGame(saved, arrival, options)
     if object.parent == barBox and object.edge then table.insert(bars, object) end
     if object.parent == barBox and object.takesMouse then table.insert(areas, object) end
     if object.atlas == "RaidFrame-Shield-Overlay" and object.parent.parent == barBox then stripes = object end
-    if object.text == "Paused" and object.parent.parent == barBox then pausedText = object end
+    if object.text == globals.QUEUED_STATUS_SUSPENDED and object.parent.parent == barBox then pausedText = object end
   end
   table.sort(bars, function(one, other) return one:GetFrameLevel() > other:GetFrameLevel() end)
   for index, bar in ipairs(bars) do
@@ -555,6 +555,19 @@ function standIns.newGoldGame(saved, arrival, options)
       if litPiece ~= there[#there] then table.insert(expected, ("%.1f to %.1f"):format(litPiece.right, last)) end
     end
     expectEqual("what the veil covers", table.concat(veiled, ", "), table.concat(expected, ", "))
+
+    -- Not seen in the game: what the client makes of a part that hangs on a bar without any width. So none in sight
+    -- does, once all has glided to its place.
+    if not game.isGliding() then
+      local hanging = { unpack(veilStrips) }
+      if there[#there] and there[#there].name == "unknown" then table.insert(hanging, stripes) end
+      for _, part in ipairs(hanging) do
+        for _, point in pairs(part:IsVisible() and part.points or {}) do
+          local left, right = edgesOf(point.relativeTo)
+          assert(right > left, (part == stripes and "the stripes hang" or "the veil hangs") .. " on an empty bar")
+        end
+      end
+    end
 
     local seen = {}
     for _, area in ipairs(areas) do

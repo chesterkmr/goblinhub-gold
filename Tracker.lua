@@ -464,10 +464,12 @@ local function drawAmounts(now)
   end
 end
 
--- Runs every second. While a saved session is shown, the clock is hidden, and only its text goes to the lower left.
+-- Runs every second. While a saved session is shown, the clock is hidden, and only its text goes to the lower left. If
+-- the window gets wider then, all of the saved one has to be drawn for its new size, because nothing else would do it.
 local function drawTime()
   local now = GetTime()
-  local tens, isLoading = ns.drawClock(tracker, session, now, layOut), next(session.waiting) ~= nil
+  local measure = view.entry and measureInPlace or layOut
+  local tens, isLoading = ns.drawClock(tracker, session, now, measure), next(session.waiting) ~= nil
   if view.entry then
     view.drawPresent(session, tracker.clock:GetText())
   elseif tens ~= shownTens or isLoading ~= showsLoading then

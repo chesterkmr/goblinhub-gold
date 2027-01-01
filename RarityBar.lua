@@ -81,15 +81,13 @@ function ns.createRarityBar(window)
     areas[key] = area
   end
 
-  -- From the end of the piece before, so that they glide with both ends
   local last = parts[#parts]
   local stripes = ns.createStripes(last.bar)
-  stripes:SetPoint("TOPLEFT", parts[#parts - 1].filling, "TOPRIGHT", 0, 0)
   stripes:SetPoint("BOTTOMRIGHT", last.filling, "BOTTOMRIGHT", 0, 0)
   stripes:AddMaskTexture(barBox.mask)
 
   -- The veil: a strip from the left end of the bar to the piece that is pointed at, and one from its end to that of the
-  -- bar. They hang on the pieces, so they glide with them.
+  -- bar. They hang on the pieces, so they glide with them. At both ends on the last one: any other can be empty.
   local veil = CreateFrame("Frame", nil, barBox)
   veil:SetAllPoints(barBox)
   veil:SetFrameLevel(barBox:GetFrameLevel() + #KEYS + 1)
@@ -101,7 +99,7 @@ function ns.createRarityBar(window)
     return strip
   end
   local leftStrip, rightStrip = createVeilStrip(), createVeilStrip()
-  leftStrip:SetPoint("TOPLEFT", parts[1].filling, "TOPLEFT", 0, 0)
+  leftStrip:SetPoint("TOPLEFT", last.filling, "TOPLEFT", 0, 0)
   rightStrip:SetPoint("BOTTOMRIGHT", last.filling, "BOTTOMRIGHT", 0, 0)
   local veilFadeIn = ns.createFadeIn(veil, VEIL_SECONDS)
 
@@ -193,6 +191,14 @@ function ns.createRarityBar(window)
         area:SetPoint("TOPLEFT", barBox, "TOPLEFT", left, 0)
         area:SetSize(right - left, barBox:GetHeight())
       end
+    end
+
+    -- The stripes begin at the end of the piece before, so that they glide with both ends. If there is none, they begin
+    -- at the left end: what the client makes of a part that hangs on a bar without any width is not known.
+    if last.isFirst then
+      stripes:SetPoint("TOPLEFT", last.filling, "TOPLEFT", 0, 0)
+    else
+      stripes:SetPoint("TOPLEFT", parts[#parts - 1].filling, "TOPRIGHT", 0, 0)
     end
 
     isDark = isPaused

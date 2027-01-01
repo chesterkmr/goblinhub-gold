@@ -180,7 +180,7 @@ function standIns.newMouseOnTop(created, Own, edgesOf, moveMouse)
   function mouse.turn(value)
     local frame = mouse.find("wheel")
     if not frame then return "camera" end
-    if rawget(frame, "getRows") then frame:OnMouseWheel(value) else frame.scripts.OnMouseWheel(frame, value) end
+    if rawget(frame, "OnMouseWheel") then frame:OnMouseWheel(value) else frame.scripts.OnMouseWheel(frame, value) end
   end
   function mouse.click()
     local frame = mouse.find("clicks")
@@ -197,15 +197,38 @@ function standIns.newMouseOnTop(created, Own, edgesOf, moveMouse)
   return mouse
 end
 
--- Of the game's list at a piece of the bar: the wheel, which moves twice the step for each notch, and its scroll bar,
--- which is there only if there is something to scroll, and takes the mouse. Blizzard_SharedXML/Shared/Scroll/
--- ScrollController.lua:73-93, ScrollBar.lua:261-265. Call it with the globals of newHistoryGlobals.
+-- How many steps one notch of the wheel moves on a list or on a scroll bar: 2 unless the addon has set another number.
+-- Blizzard_SharedXML/Shared/Scroll/ScrollController.lua:77-91, 152-154
+local function getWheelFactor(part) return rawget(part, "wheelPanScalar") or 2 end
+
+-- The list of session_frames.lua knows only the 2. So it gets the step with which a notch would go as far then.
+local newHistoryGlobals = standIns.newHistoryGlobals
+function standIns.newHistoryGlobals(...)
+  local globals, box, boxes = newHistoryGlobals(...)
+  local initList = globals.ScrollUtil.InitScrollBoxListWithScrollBar
+  function globals.ScrollUtil.InitScrollBoxListWithScrollBar(list, scrollBar, view)
+    initList(list, scrollBar, setmetatable({}, { __index = function(_, name)
+      return name == "step" and view.step * getWheelFactor(list) / 2 or view[name]
+    end }))
+  end
+  return globals, box, boxes
+end
+
+-- Of the game's list at a piece of the bar: the wheel, and its scroll bar, which is there only if there is something to
+-- scroll, takes the mouse and the wheel, and has two arrows. A click on one of them moves one step, whatever the wheel
+-- does. Blizzard_SharedXML/Shared/Scroll/ScrollController.lua:93-100, ScrollBar.lua:117-119, 261-265, 307-309,
+-- ScrollBar.xml:21. Call it with the globals of newHistoryGlobals.
+-- scrollBar.clickArrow(direction): 1 for the lower arrow, -1 for the upper one
 function standIns.addWheel(globals)
   local initList = globals.ScrollUtil.InitScrollBoxListWithScrollBar
   function globals.ScrollUtil.InitScrollBoxListWithScrollBar(list, scrollBar, view)
     initList(list, scrollBar, view)
-    function list.OnMouseWheel(_, value) list.scroll(-value * 2 * view.step / view.rowHeight) end
-    list.takesWheel = true
+    local function move(steps) list.scroll(steps * view.step / view.rowHeight) end
+    for _, part in ipairs({ list, scrollBar }) do
+      function part.OnMouseWheel(_, value) move(-value * getWheelFactor(part)) end
+      part.takesWheel = true
+    end
+    function scrollBar.clickArrow(direction) move(direction) end
     local isVisible = scrollBar.IsVisible
     function scrollBar.IsVisible()
       local _, _, count = list.takeCost()

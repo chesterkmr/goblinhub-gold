@@ -126,6 +126,9 @@ function ns.createRarityList(window, bar, getShown)
   scrollBar:SetPoint("TOPLEFT", list, "TOPRIGHT", sizes.GAP_BEFORE_SCROLL_BAR, 0)
   scrollBar:SetPoint("BOTTOMLEFT", list, "BOTTOMRIGHT", sizes.GAP_BEFORE_SCROLL_BAR, 0)
   scrollBar:SetHideIfUnscrollable(true)
+  -- So one notch of the wheel moves one line, like a click on an arrow of the scroll bar. Otherwise it would move two:
+  -- Blizzard_SharedXML/Shared/Scroll/ScrollController.lua:88-90, 152-154, ScrollBar.lua:117-119, 309
+  list.wheelPanScalar, scrollBar.wheelPanScalar = 1, 1
   local view = CreateScrollBoxListLinearView()
 
   local ruler = content:CreateFontString(nil, "ARTWORK", "GoldStacksFontHighlightSmall") -- only measures
@@ -360,6 +363,7 @@ function ns.createRarityList(window, bar, getShown)
     ns.addTooltip(row, hangBeside, function() GameTooltip:SetHyperlink(row.line.item) end, function()
       return row.line.item:find("^item:%d") ~= nil -- or the game could not make a tooltip of it
     end)
+    row.isWhole = true -- last, so that a row that an error has left halfway is made anew
   end
 
   -- Writes a value into its column, or a word in place of 0. right: how far the column ends before the end of the row
@@ -371,7 +375,7 @@ function ns.createRarityList(window, bar, getShown)
 
   -- The list calls this each time it gives a row to a line.
   function drawRow(row, line)
-    if not row.icon then
+    if not row.isWhole then
       createRowParts(row)
     end
     row.line = line
@@ -432,9 +436,7 @@ function ns.createRarityList(window, bar, getShown)
       thinLine:SetSize(rowWidth + sizes.ROOM_AFTER_ROW, THIN_LINE_HEIGHT)
       thinLine:SetPoint("TOPLEFT", content, "TOPLEFT", LEFT_EDGE, THIN_LINE_HEIGHT - top)
       view:SetElementExtent(rowHeight)
-      -- One notch of the wheel moves twice as far, Blizzard_SharedXML/Shared/Scroll/ScrollController.lua:73-90, 152. So
-      -- this is one line.
-      view:SetPanExtent(rowHeight / 2)
+      view:SetPanExtent(rowHeight)
       list:SetSize(rowWidth + 2 * sizes.ROW_OVERHANG, rowCount * rowHeight)
       list:SetPoint("TOPLEFT", content, "TOPLEFT", LEFT_EDGE - sizes.ROW_OVERHANG, -top)
       list:SetDataProvider(CreateDataProvider(piece.lines))
@@ -535,8 +537,9 @@ function ns.createRarityList(window, bar, getShown)
     bar.light(nil)
   end
 
-  -- Without a handler for the wheel the game would hand it on, in the end to the camera. So these have one also while
-  -- there is nothing to scroll. The lines do not need it: below them lies the list of the game with its own.
+  -- Without a handler for the wheel the game would hand it on, in the end to the camera (warcraft.wiki.gg,
+  -- UIHANDLER_OnMouseWheel). So these have one also while there is nothing to scroll. The lines do not need it: below
+  -- them lies the list of the game with its own.
   local function takeWheel(part)
     part:EnableMouseWheel(true)
     part:SetScript("OnMouseWheel", function(_, value)

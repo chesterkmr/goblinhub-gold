@@ -30,6 +30,7 @@ GoldShares.lua
 LootItems.lua
 RarityBar.lua
 RarityList.lua
+SavedSession.lua
 Tracker.lua
 History.lua
 LootWindow.xml

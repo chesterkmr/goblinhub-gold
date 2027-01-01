@@ -741,28 +741,22 @@ end)
 
 -- Opening, closing, and what the tracker tells
 
--- The button in the tracker is pressed in while the window shows the loot of what the rows there show: that of the
--- session that has just been saved, or, nil for nil, that of the running one or that there is none. Call this after
--- whatever changes one of the two, also if nothing else in the window changes.
+-- The button in the tracker is pressed in while the window shows the loot of what the rows there show: that of a saved
+-- session, or, nil for nil, that of the running one or that there is none. Call this after whatever changes one of the
+-- two, also if nothing else in the window changes.
 local function markButton()
-  ns.setLootButton(window:IsVisible() and shown == ns.getEndedEntry())
-end
-
--- And the row in the history is lit while the window shows its loot.
-local function markOpener()
-  markButton()
-  ns.markLoot()
+  ns.setLootButton(window:IsVisible() and shown == ns.getShownEntry())
 end
 
 window:SetScript("OnShow", function()
   widths = {}
   draw()
-  markOpener() -- not before: the tooltip of the row asks for the edges of the window
+  markButton()
 end)
 -- Also runs when the player hides the whole interface. As soon as that comes back, the game closes everything in
 -- UISpecialFrames, so the window stays closed.
 window:SetScript("OnHide", function()
-  markOpener()
+  markButton()
   pointAt(nil)
   eventFrame:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
 end)
@@ -777,15 +771,27 @@ function ns.toggleLoot(opener, entry)
   end
   shown, window.opener = entry, opener -- the field is for ns.resetPlaces
   if window:IsShown() then
-    markOpener()
+    markButton()
     draw()
     window:Raise()
   else
     window:Show()
     ns.placeWindow(window, opener)
-    ns.markLoot() -- once more, because the tooltip of the row goes by where the window stands, and that is new
   end
   PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+end
+
+-- For when the tracker shows another session than before: an open window goes along, where it stands and without a
+-- sound. entry: as for ns.toggleLoot
+function ns.leadLoot(entry)
+  local goesAlong = window:IsShown() and shown ~= entry
+  if goesAlong then
+    shown = entry
+  end
+  markButton() -- also while it is closed, because what the button means has changed
+  if goesAlong then
+    draw()
+  end
 end
 
 -- Whether the window shows the loot of this entry
@@ -860,7 +866,7 @@ function ns.followReset(entry)
   if not window:IsVisible() then return end
   if not shown then
     shown = entry
-    markOpener()
+    markButton()
     draw()
     return
   end

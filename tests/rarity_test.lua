@@ -7,6 +7,8 @@
 -- Then points at the pieces, tenth of a second by tenth of a second, and reads the list that comes: when it opens and
 -- closes, what stands in it, where it hangs, that it and the bar stand still meanwhile, and what becomes of the wheel
 -- and of a click on it.
+-- At last clicks on sessions in the history and reads the whole tracker: what it shows of a saved session, that the
+-- present one goes on meanwhile and that nothing of it gets in there, and every way in and out.
 -- All colors and sizes are written out here and never read from the addon.
 
 local standIns = dofile("tests/own_frames.lua")
@@ -79,8 +81,11 @@ end
 local function newGame(saved, arrival, options)
   options = options or {}
   local game = { sounds = {}, asked = {}, unloaded = options.unloaded or {}, errors = {}, colors = copy(COLORS) }
-  local place = options.place or { "Duskwood" }
-  game.zone, game.instance = place[1], place[2] and { place[2], place[3] }
+  game.specialFrames, game.said = {}, {}
+  do
+    local place = options.place or { "Duskwood" }
+    game.zone, game.instance = place[1], place[2] and { place[2], place[3] }
+  end
   local timers, callbacks = standIns.newTimers(), {}
   local getTime = timers.getTime
   local known = setmetatable(options.items or {}, { __index = ITEMS })
@@ -116,7 +121,7 @@ local function newGame(saved, arrival, options)
   end
   local function unregisterCallback(_, event, owner) callbacks[event][owner] = nil end
   local function doNothing() end
-  local function getMoneyString(copper) return ("%dc"):format(copper) end
+  local function getMoneyString(copper) return (game.isColorblind and "%d copper" or "%dc"):format(copper) end
 
   local gold = { r = COIN_COLOR[1], g = COIN_COLOR[2], b = COIN_COLOR[3] }
   local tsmGlobals, tsm = standIns.newTSMGlobals()
@@ -124,7 +129,7 @@ local function newGame(saved, arrival, options)
   game.tooltip = tooltip
   local globals = {
     ipairs = ipairs, pairs = pairs, next = next, type = type, tonumber = tonumber, table = table, math = math,
-    UIParent = uiParent, UISpecialFrames = {}, SlashCmdList = {}, CreateFrame = createFrame,
+    UIParent = uiParent, UISpecialFrames = game.specialFrames, SlashCmdList = {}, CreateFrame = createFrame,
     GetTime = getTime, GetServerTime = function() return 1797854400 + math.floor(getTime()) end,
     GetCursorPosition = function() return mouse.x or -1, mouse.y or -1 end,
     IsMouseButtonDown = function(button)
@@ -133,8 +138,12 @@ local function newGame(saved, arrival, options)
     end,
     UnitName = function() return "Anna" end, GetRealZoneText = function() return game.zone end,
     C_Timer = timers.C_Timer,
-    ChatFrameUtil = { DisplaySystemMessageInPrimary = doNothing },
-    PlaySound = doNothing, SOUNDKIT = {},
+    ChatFrameUtil = { DisplaySystemMessageInPrimary = function(text) table.insert(game.said, text) end },
+    PlaySound = function(sound) table.insert(game.sounds, sound) end,
+    SOUNDKIT = strict("SOUNDKIT", {
+      IG_MAINMENU_OPTION_CHECKBOX_ON = "on", IG_MAINMENU_OPTION_CHECKBOX_OFF = "off", IG_MAINMENU_QUIT = "quit",
+      U_CHAT_SCROLL_BUTTON = "scroll",
+    }),
     GetMoneyString = getMoneyString, HOURS_MINUTES_SECONDS = "%.2d:%.2d:%.2d",
     TextSizeManager = { GetScale = function() return 1 end }, GetFontInfo = getFontInfo,
     EventRegistry = {
@@ -173,8 +182,10 @@ local function newGame(saved, arrival, options)
     end },
     NineSliceUtil = { UpdateCornerCropping = doNothing },
   }
+  local historyGlobals
+  historyGlobals, game.box = standIns.newHistoryGlobals(createFrame, game)
   for _, more in ipairs({
-    (standIns.newHistoryGlobals(createFrame, game)), standIns.newOptionsGlobals(game, createFrame, uiParent),
+    historyGlobals, standIns.newOptionsGlobals(game, createFrame, uiParent),
     standIns.newGoldGlobals(), tooltipGlobals, tsmGlobals, standIns.texts.English, options.texts or {},
   }) do
     for name, value in pairs(more) do globals[name] = value end
@@ -210,6 +221,13 @@ local function newGame(saved, arrival, options)
   function game.answer(id, isRefused)
     if not isRefused then game.unloaded[id] = nil end
     game.fire("GET_ITEM_INFO_RECEIVED", id, not isRefused)
+  end
+
+  game.type = globals.SlashCmdList.GOLDSTACKS
+  function game.clickMinimap(isList) -- the button on its rim, or the entry in the addon list there
+    local button = game.GoldStacksMinimapButton
+    if isList then return environment.GoldStacksMinimapClick("GoldStacks", "LeftButton") end
+    button.scripts.OnClick(button, "LeftButton", false)
   end
 
   writable.GoldStacksDB, writable.GoldStacksCharacterDB = true, true
@@ -248,7 +266,8 @@ local function newGame(saved, arrival, options)
 
   function game.press(word)
     for _, button in ipairs(created) do
-      if button.template == "UIPanelButtonTemplate" and button.text == word and button.parent == window.body then
+      if button.template == "UIPanelButtonTemplate" and button.text == word
+        and (button.parent == window.body or button.parent.parent == window.body) then
         assert(button:IsVisible() and not button.isDisabled, word .. " cannot be pressed")
         return button.scripts.OnClick(button, "LeftButton", false)
       end
@@ -291,6 +310,97 @@ local function newGame(saved, arrival, options)
     return game.amountOf("Coins") .. " " .. game.amountOf("Items") .. " " .. game.amountOf("Total")
   end
 
+  -- A saved session in the tracker
+
+  game.saved = standIns.findSaved(created, window)
+  -- The player clicks on a session in the history, which has to be open. place: in the saved list
+  function game.clickSaved(place)
+    local row = assert(game.GoldStacksHistory.list:FindFrame(game.history()[place]), "this session is not in sight")
+    mouse.move(row, 0, -20) -- not in its middle, where the X of it may be
+    expectEqual("what hears of a click on a row", mouse.click(), row)
+    mouse.leave()
+  end
+  -- The zones of the rows there that are lit
+  function game.litRows()
+    local lit = {}
+    for _, row in ipairs(game.GoldStacksHistory.list.getRows()) do
+      if row.strip:IsVisible() then table.insert(lit, row.zone.text) end
+    end
+    return table.concat(lit, ", ")
+  end
+  function game.deleteSaved(place)
+    local row = game.GoldStacksHistory.list:FindFrame(game.history()[place])
+    row.delete.scripts.OnClick(row.delete, "LeftButton", false)
+    game.box.press("Delete")
+  end
+  function game.escape()
+    for _, name in ipairs(game.specialFrames) do game[name]:Hide() end
+  end
+
+  -- Everything that the player reads in the tracker, line by line from the top, each from left to right. Behind a name
+  -- stands "(gray)" if it is. At the end the buttons in sight, and "light" if there is any, behind the number or at a
+  -- row. Without the list at a piece.
+  function game.readTracker()
+    local lines, byMiddle, more = {}, {}, {}
+    local function isIn(object)
+      while object and object ~= game.list do
+        if object == window then return true end
+        object = rawget(object, "parent")
+      end
+      return false
+    end
+    for _, object in ipairs(created) do
+      if object.template == "UIPanelButtonTemplate" and isIn(object) and object:IsVisible() then
+        table.insert(more, "[" .. object.text .. "]")
+      elseif object.text and object.text ~= "" and object.font and object:IsVisible() and isIn(object) then
+        local left, _, top, bottom = edgesOf(object)
+        local middle = math.floor((top + bottom) / 2 + 0.5)
+        if not byMiddle[middle] then
+          byMiddle[middle] = { middle = middle }
+          table.insert(lines, byMiddle[middle])
+        end
+        local isGray = object.font == "GoldStacksFontDisable"
+        table.insert(byMiddle[middle], { left = left, text = object.text:gsub("|4(.-):.-;", "%1")
+          .. (isGray and " (gray)" or "") })
+      end
+      local strip = object.isPlaying and object.parent
+      if strip and strip.covers and rawget(strip.covers, "columns") then table.insert(more, "light") end
+    end
+    if window.light:IsVisible() then table.insert(more, "light") end
+    table.sort(lines, function(one, other) return one.middle > other.middle end)
+    for index, line in ipairs(lines) do
+      table.sort(line, function(one, other) return one.left < other.left end)
+      for number, part in ipairs(line) do line[number] = part.text end
+      lines[index] = table.concat(line, " ")
+    end
+    table.insert(lines, table.concat(more, " "))
+    return table.concat(lines, "\n")
+  end
+  -- Left and top of the tracker on the screen, then its size
+  function game.place()
+    local left, right, top, bottom = edgesOf(window)
+    return ("%g %g, %g %g"):format(left, top, right - left, top - bottom)
+  end
+  -- The player drags it: left and top from the lower left corner of the screen
+  function game.drag(left, top)
+    window.scripts.OnDragStart(window, "LeftButton")
+    window.points = { TOPLEFT = { relativeTo = uiParent, relativePoint = "BOTTOMLEFT", x = left, y = top } }
+    window.scripts.OnDragStop(window)
+  end
+  -- What the button at the minimap says while the player points at it
+  function game.pointAtMinimap()
+    local button = game.GoldStacksMinimapButton
+    button.scripts.OnEnter(button)
+    local text = tooltip.text:gsub("|4(.-):.-;", "%1")
+    button.scripts.OnLeave(button)
+    return text
+  end
+  function game.takeSounds()
+    local sounds = table.concat(game.sounds, " ")
+    game.sounds = {}
+    return sounds
+  end
+
   -- The bar
 
   local bars, areas, veilStrips, stripes, pausedText = {}, {}, {}, nil, nil
@@ -330,7 +440,7 @@ local function newGame(saved, arrival, options)
     assert(barBox:IsVisible(), "there is no bar")
     glide(0)
     local barWidth = window.width - WINDOW_AROUND_BAR
-    local isPaused = game.session().runningSince == nil
+    local isPaused = not game.saved.frame:IsVisible() and game.session().runningSince == nil
     local function getBrightness(name) return isPaused and name ~= game.lit and PAUSED or 1 end
     expectEqual("the word Paused", pausedText:IsVisible(), isPaused)
 
@@ -1673,6 +1783,747 @@ do
     end
   end
   assert(glides > 200, "the bar hardly ever glides: " .. glides)
+end
+
+-- A saved session in the tracker
+
+-- Farms and presses Reset: coins, then { [number of an item] = how many }, for as many minutes. Returns its entry.
+local function save(game, minutes, coins, items)
+  if not game.session() then game.press("Start") end
+  if coins > 0 then game.lootCoins(coins) end
+  for id, count in pairs(items or {}) do game.loot(id, count) end
+  game.pass(minutes * 60)
+  game.press("Reset")
+  return game.history()[1]
+end
+-- A game with two saved sessions and the history open: in Stranglethorn Vale 42 minutes, 1 gold in coins and 2 in
+-- items, and then in Duskwood 30 minutes with 20 silver in coins
+local function startSaved(options, minutes)
+  options = options or {}
+  options.place = options.place or { "Stranglethorn Vale" }
+  local game = start(options)
+  save(game, minutes or 42, 1 * GOLD, { [JAW] = 5, [BELT] = 2 })
+  game.walk("Duskwood")
+  save(game, 30, 20 * SILVER)
+  game.press("History")
+  game.takeSounds()
+  return game
+end
+local VALE, DUSKWOOD = 2, 1 -- their places in the list
+
+local WHOLE = "Saved Session\n42800c per hour\nStranglethorn Vale\n12/21/26 42 Min Anna\nCoins 10000c\nItems 20000c\n"
+  .. "Sell Price\nTotal 30000c\n"
+local WHOLE_BAR = "Coins 72.0, Poor 144.0, Uncommon 216.0"
+local NO_SESSION = "Gold per Hour\nNo session\nStart one to count your gold.\nCoins (gray)\nItems (gray)\nSell Price\n"
+  .. "Total (gray)\n[Start] [Reset] [History]"
+
+-- Whether a small tracker has the picture of the arrow that makes it large, and a large one the other
+local function expectArrow(name, game)
+  local isSmall = game.window.state.isSmall == true
+  expectEqual(name .. ", the arrow", game.window.sizeButton.MaximizeButton:IsShown(), isSmall)
+  expectEqual(name .. ", the other arrow", game.window.sizeButton.MinimizeButton:IsShown(), not isSmall)
+  expectEqual(name .. ", the small form", game.window.smallBody:IsShown(), isSmall)
+end
+
+do -- a whole session, without one that runs
+  local game = startSaved()
+  game.clickSaved(VALE)
+  expectEqual("a whole session", game.readTracker(), WHOLE .. "No session running\n[Back]")
+  expectEqual("its bar", game.settle(), WHOLE_BAR)
+  assert(not game.isGliding(), "the bar glides")
+  expectEqual("the list at a piece of it", game.open("Uncommon"), "Uncommon 33% 10000c\nSell Price\nItem 3 x2 10000c")
+  game.look()
+  game.mouse.leave()
+  game.wait(1)
+  game.lit = nil
+  game.clickSaved(DUSKWOOD)
+  expectEqual("one with coins only", game.readTracker(), "Saved Session\n4000c per hour\nDuskwood\n"
+    .. "12/21/26 30 Min Anna\nCoins 2000c\nItems 0c\nSell Price\nTotal 2000c\nNo session running\n[Back]")
+  game.press("Back")
+  expectEqual("back without a session", game.readTracker(),
+    "Gold per Hour\nSession saved\n4000c per hour\nCoins (gray) 2000c\nItems (gray) 0c\nSell Price\n"
+      .. "Total (gray) 2000c\n[Start] [Reset] [History]")
+  game.press("History")
+  game.toggle()
+end
+
+do -- only the total is known, and nothing there is "--"
+  local saved = startSaved():leave()
+  local entry = saved.account.history[VALE]
+  entry.coins, entry.hasShare, entry.raritySums, entry.itemSums, entry.lines = nil, nil, nil, nil, nil
+  entry.isIncomplete = true
+  local game = newGame(saved, "login", { market = function(tsm) tsm.run() end })
+  game.switchTSM(true)
+  game.toggle()
+  game.toggle()
+  game.press("History")
+  game.clickSaved(VALE)
+  local TOTAL_ONLY = "Saved Session\n42800c per hour\nStranglethorn Vale\nAn older version saved only the total.\n"
+    .. "12/21/26 42 Min Anna Incomplete\nCoins (gray)\nItems (gray)\nSell Price\nTotal 30000c\n"
+  expectEqual("only the total", game.readTracker(), TOTAL_ONLY .. "Auction (gray)\nNo session running\n[Back]")
+  assert(not game.hasBar(), "a bar of a session of which only the total is known")
+  game.mouse.move(game.barBox.parent, 0, -40)
+  game.wait(1)
+  assert(not game.isOpen(), "a list where there is no bar")
+  entry = game.history()[DUSKWOOD]
+  entry.secondMore = "damaged"
+  game.clickSaved(DUSKWOOD)
+  assert(game.readTracker():find("\nTotal 2000c\nAuction (gray)\n", 1, true), "a damaged auction value")
+  game.switchTSM(false)
+  game.clickSaved(VALE)
+  expectEqual("only the total, without auction prices", game.readTracker(),
+    TOTAL_ONLY .. "No session running\n[Back]")
+end
+
+do -- saved where only coins are counted, and looked at there and elsewhere
+  local game = startSaved({ texts = KOREAN })
+  game.press("History")
+  save(game, 60, 0) -- nothing, so nothing is saved
+  game.press("Start")
+  game.fire("CHAT_MSG_MONEY", "아이템을 획득했습니다: 50 실버", "Anna")
+  game.pass(3600)
+  game.press("Reset")
+  game.press("History")
+  game.clickSaved(1)
+  local COINS_ONLY = "Saved Session\n5000c per hour\nDuskwood\n12/21/26 1 Hr Anna Incomplete\nCoins 5000c\n"
+  local REST = "Total 5000c\nNo session running\n[Back]"
+  expectEqual("only coins", game.readTracker(), COINS_ONLY .. "Items (gray)\nNot counted in this language\n" .. REST)
+  expectEqual("the bar of it", game.settle(), "Coins 216.0")
+  game = newGame(game.leave(), "login")
+  game.press("History")
+  game.clickSaved(1)
+  expectEqual("only coins, in English", game.readTracker(), COINS_ONLY .. "Items 0c\nSell Price\n" .. REST)
+
+  -- And the other way round: the items of a session from another language are there.
+  game = newGame(startSaved():leave(), "login", { texts = KOREAN })
+  game.press("History")
+  game.clickSaved(VALE)
+  expectEqual("items of another language", game.readTracker(), WHOLE .. "No session running\n[Back]")
+end
+
+do -- auction prices: with and without an auction value, and switched meanwhile
+  local function market(tsm)
+    tsm.run()
+    tsm.prices["i:" .. linkOf(BELT)] = 2 * GOLD
+  end
+  local game = start({ market = market, place = { "Stranglethorn Vale" } })
+  save(game, 30, 20 * SILVER) -- without one
+  game.switchTSM(true)
+  save(game, 60, 1 * GOLD, { [BELT] = 2 })
+  game.press("History")
+  game.clickSaved(1)
+  local place = game.place()
+  local WITH = "Saved Session\n20000c per hour\nAuction 50000c\nStranglethorn Vale\n12/21/26 1 Hr Anna\nCoins 10000c\n"
+    .. "Items 10000c\nSell Price\nTotal 20000c\nAuction 50000c\nNo session running\n[Back]"
+  expectEqual("with an auction value", game.readTracker(), WITH)
+  expectEqual("two columns", game.open("Uncommon"),
+    "Uncommon 50% 10000c 40000c\nVendor Auction\nItem 3 x2 10000c 40000c")
+  local _, _, top, bottom = game.edgesOf(game.saved.number)
+  local _, _, windowTop = game.edgesOf(game.window)
+  expectEqual("where the number stands", windowTop - (top + bottom) / 2, 41)
+  game.lit = nil
+  game.clickSaved(2)
+  expectEqual("without an auction value", game.readTracker(), "Saved Session\n4000c per hour\nStranglethorn Vale\n"
+    .. "12/21/26 30 Min Anna\nCoins 2000c\nItems 0c\nSell Price\nTotal 2000c\nAuction (gray)\nNo session running\n"
+    .. "[Back]")
+  expectEqual("the same size and place", game.place(), place)
+  _, _, top, bottom = game.edgesOf(game.saved.number)
+  expectEqual("the number in the middle of both lines", windowTop - (top + bottom) / 2, 49)
+  game.clickSaved(1)
+  game.open("Uncommon")
+  game.switchTSM(false)
+  assert(not game.isOpen(), "the list stays although the window changes its size")
+  game.lit = nil
+  game.mouse.leave()
+  expectEqual("switched off meanwhile", game.readTracker(), (WITH:gsub("Auction 50000c\n", "")))
+  expectEqual("one column", game.open("Uncommon"), "Uncommon 50% 10000c\nSell Price\nItem 3 x2 10000c")
+  game.switchTSM(true)
+  expectEqual("switched on meanwhile", game.readTracker(), WITH)
+  expectEqual("still the same size and place", game.place(), place)
+  -- A saved session without an auction value has one column.
+  game.lit = nil
+  game.history()[1].secondMore = nil
+  game.clickSaved(2)
+  game.clickSaved(1)
+  expectEqual("one column without an auction value", game.open("Uncommon"),
+    "Uncommon 50% 10000c\nSell Price\nItem 3 x2 10000c")
+  game.look()
+end
+
+do -- another text size and colorblind mode
+  local game = startSaved()
+  local before = game.place()
+  game.clickSaved(VALE)
+  expectEqual("the place after a click", game.place(), before)
+  local read = game.readTracker()
+  game.choose("gigantic")
+  expectEqual("at 200%", game.readTracker(), read)
+  game.choose(nil)
+  game.isColorblind = true
+  game.trigger(nil, "colorblindMode")
+  expectEqual("in colorblind mode", game.readTracker(), (read:gsub("(%d)c", "%1 copper")))
+  game.isColorblind = false
+  game.trigger(nil, "colorblindMode")
+  expectEqual("and without it", game.readTracker(), read)
+  expectEqual("the same place after all of it", game.place(), before)
+end
+
+-- Nothing in it can be changed
+
+do
+  local game = startSaved()
+  game.press("Start")
+  local before = standIns.describe({ game.history(), game.session() })
+  game.clickSaved(VALE)
+  local clickable = {}
+  for _, object in ipairs(game.created) do
+    if object.takesClicks and object:IsVisible() then
+      local top = object
+      while top and top ~= game.window do top = rawget(top, "parent") end
+      if top then table.insert(clickable, object) end
+    end
+  end
+  for _, object in ipairs(clickable) do
+    assert(object == game.window or object == game.saved.back or object == game.window.closeButton
+      or object.width == 20 and object.parent.parent == game.window.body, "something else takes clicks")
+  end
+  expectEqual("how many take clicks", #clickable, 4) -- the arrow is a frame of the game with a button of its own
+  for _, name in ipairs({ "mainButton", "resetButton", "playButton", "smallResetButton" }) do
+    assert(not game.window[name]:IsVisible(), name .. " is there")
+  end
+  expectEqual("nothing has changed by looking", standIns.describe({ game.history(), game.session() }), before)
+
+  -- Two quick clicks on Back
+  game.mouse.move(game.saved.back)
+  expectEqual("the first click", game.mouse.click(), game.saved.back)
+  local button = game.mouse.click()
+  expectEqual("the second click", button.text, "History")
+  assert(not game.GoldStacksHistory:IsVisible(), "the second click did not close the history")
+  expectEqual("nothing has changed by two clicks", standIns.describe({ game.history(), game.session() }), before)
+  assert(game.readTracker():find("^Gold per Hour\nFirst minute\n"), "the present is not there")
+end
+
+do -- All sessions are looked at again and again, in every way, and then the character logs out.
+  local function play(isLooking)
+    local game = startSaved()
+    game.press("Start")
+    for round = 1, 3 do
+      game.lootCoins(500)
+      game.loot(SWORD)
+      if isLooking then
+        for place = 1, 2 do
+          game.clickSaved(place)
+          game.pressList()
+          for name in game.settle():gmatch("(%w+) [%d%.]+") do game.open(name) end
+          game.lit = nil
+          game.choose(round == 2 and "huge" or nil)
+        end
+        game.press("Back")
+        game.choose(nil)
+      end
+    end
+    return standIns.describe(game.leave().account.history)
+  end
+  expectEqual("every session after looking at it", play(true), play(false))
+end
+
+-- The present goes on
+
+for _, isPaused in ipairs({ false, true }) do
+  local game = startSaved({ unloaded = { [CROWN] = true } })
+  game.press("Start")
+  game.lootCoins(50 * SILVER)
+  game.loot(CROWN)
+  game.pass(100)
+  if isPaused then game.press("Pause") end
+  game.clickSaved(VALE)
+  local CURRENT = "Current session\n%s, 00:0%d:%d0\n[Back]"
+  local word = isPaused and "Paused" or "Running"
+  expectEqual("beside one that is " .. word, game.readTracker(), WHOLE .. CURRENT:format(word, 1, 4))
+  assert(not game.window.light:IsVisible(), "a light behind a saved session")
+  expectEqual("the button at the minimap", game.pointAtMinimap(), ("GoldStacks\n\nGold per Hour: 180000c (gold)\n"
+    .. "%s: 1 Min (white)\nRetrieving item information (white)\n\n<Click to hide the gold tracker> (green)\n"
+    .. "<Right-click for the options> (green)\n<Drag to move this button> (green)"):format(word))
+  expectEqual("its pause sign", standIns.hasPauseSign(game, game.created), isPaused)
+  game.pass(10)
+  if not isPaused then
+    game.lootCoins(10 * SILVER)
+    game.loot(BELT)
+  end
+  game.answer(CROWN)
+  game.nextFrame()
+  expectEqual("loot and a price meanwhile, " .. word, game.readTracker(),
+    WHOLE .. CURRENT:format(word, 1, isPaused and 4 or 5))
+  expectEqual("the bar meanwhile, " .. word, game.look(), WHOLE_BAR)
+  assert(not game.isGliding(), "the bar glides")
+  expectEqual("what is counted, " .. word, game.session().coins .. " " .. game.session().items,
+    isPaused and "5000 5000" or "6000 10000")
+  game.press("Back")
+  expectEqual("the amounts after Back, " .. word, game.amounts(), isPaused and "5000 5000 10000" or "6000 10000 16000")
+  assert(not game.isGliding(), "the bar glides after Back")
+  expectEqual("the bar after Back, " .. word, game.look(),
+    isPaused and "Coins 108.0, Legendary 216.0" or "Coins 81.0, Uncommon 148.5, Legendary 216.0")
+  local _, lights = game.readTracker():gsub("light", "")
+  expectEqual("only the light of a session that runs, " .. word, lights, isPaused and 0 or 1)
+end
+
+do -- over 100 hours, and the clock goes on with every second
+  local game = startSaved()
+  game.press("Start")
+  game.lootCoins(SILVER)
+  game.pass(100 * 3600 - 2)
+  game.clickSaved(VALE)
+  local function expectClock(text)
+    expectEqual("the clock", game.readTracker():match("Current session\n(.-)\n"), text)
+  end
+  expectClock("Running, 99:59:58")
+  game.pass(1)
+  expectClock("Running, 99:59:59")
+  game.pass(1)
+  expectClock("Running, 100:00:00")
+  expectEqual("the saved one beside 100 hours", game.readTracker():sub(1, #WHOLE), WHOLE)
+  expectEqual("its bar beside 100 hours", game.look(), game.settle())
+  game.press("Back")
+  assert(game.readTracker():find("\n100:00:00\n", 1, true), "the time after Back")
+end
+
+do -- another dungeon ends the present one, with a list at the bar of the saved one open
+  local game = startSaved()
+  game.press("Start")
+  game.lootCoins(70 * SILVER)
+  game.pass(1200)
+  game.clickSaved(VALE)
+  local list = game.open("Uncommon")
+  local bar = game.look()
+  game.goTo(STRATHOLME)
+  expectEqual("the saved one after a door", game.readTracker(), WHOLE .. "Current session\nRunning, 00:00:03\n[Back]")
+  expectEqual("its bar after a door", game.look(), bar)
+  expectEqual("its list after a door", game.read(), list)
+  expectEqual("how many are saved", #game.history() .. " " .. game.history()[1].copper, "3 7000")
+  expectEqual("the line in the chat", game.said[#game.said],
+    "GoldStacks: Your session was saved to the history. A new one started in Stratholme.")
+  expectEqual("the row that is lit", game.litRows(), "Stranglethorn Vale")
+  game.lit = nil
+  game.press("Back")
+  assert(not game.isOpen(), "the list stays after Back")
+  expectEqual("the new session after Back", game.readTracker(), "Gold per Hour\nFirst minute\n00:00:03\n"
+    .. "Your last session was saved.\nCoins 0c\nItems 0c\nSell Price\nTotal 0c\n[Pause] [Reset] [History] light")
+end
+
+do -- The lower left changes at the door itself and not only with the next second. And it stands at the lower edge of
+  -- the buttons, or without a session in their middle, whatever it was before.
+  local game = startSaved()
+  local function readState()
+    local _, _, top, bottom = game.edgesOf(game.saved.state)
+    local _, _, buttonTop, buttonBottom = game.edgesOf(game.saved.back)
+    return ("%s, %g above the lower edge of %g"):format(game.saved.state.text, bottom - buttonBottom,
+      buttonTop - buttonBottom), top - bottom
+  end
+  for _ = 1, 2 do
+    game.press("Start")
+    game.lootCoins(SILVER)
+    game.pass(300)
+    game.clickSaved(VALE)
+    expectEqual("the lower left with a session", readState(), "Running, 00:05:00, 0 above the lower edge of 22")
+    game.zone, game.instance = STRATHOLME[1], { STRATHOLME[2], STRATHOLME[3] }
+    game.fire("ZONE_CHANGED_NEW_AREA")
+    expectEqual("the lower left at the door", readState(), "Running, 00:00:00, 0 above the lower edge of 22")
+    VALE = VALE + 1 -- the place of the same session in the list
+    game.press("Back")
+    game.press("Reset")
+    game.clickSaved(VALE)
+    expectEqual("the lower left without a session", readState(), "No session running, 5 above the lower edge of 22")
+    game.press("Back")
+    game.walk("Duskwood")
+  end
+  VALE = 2
+end
+
+do -- paused, and in another dungeon a click on its button begins a new one
+  local game = startSaved()
+  game.press("Start")
+  game.lootCoins(70 * SILVER)
+  game.pass(1200)
+  game.press("Pause")
+  game.clickSaved(VALE)
+  local read = game.readTracker()
+  game.goTo(STRATHOLME)
+  expectEqual("paused in another dungeon", game.readTracker(), read)
+  expectEqual("nothing is saved by that", #game.history(), 2)
+  game.press("Back")
+  local now = game.readTracker()
+  assert(now:find("\nStart saves this session first.\n.*\n%[Start%] %[Reset%]"), "after Back: " .. now)
+end
+
+do -- a list at the bar of a saved session stays while the character walks through doors with a paused one
+  local game = startSaved()
+  game.press("Start")
+  game.lootCoins(70 * SILVER)
+  game.pass(1200)
+  game.press("Pause")
+  game.clickSaved(VALE)
+  local list = game.open("Poor")
+  game.goTo(STRATHOLME)
+  expectEqual("the list of a saved session after a door in a pause", game.read(), list)
+end
+
+do -- What the present one has does not show in the saved one: its width only as room, and no number of it is pale.
+  local game = startSaved({ unloaded = { [CROWN] = true }, market = function(tsm) tsm.run() end })
+  game.switchTSM(true)
+  game.press("Start")
+  game.lootCoins(900000 * GOLD)
+  game.loot(CROWN)
+  game.pass(3600)
+  local place = game.place()
+  local _, _, _, width = place:find("^(%S+) %S+, (%S+)")
+  assert(tonumber(width) > 260, "the window is not wider for a large amount")
+  local line = game.window.secondLine.sum
+  expectEqual("the line Auction while a price is missing", line.alpha, 0.65)
+  game.history()[VALE].secondMore = 100
+  game.clickSaved(VALE)
+  expectEqual("the place beside a large amount", game.place(), place)
+  assert(line:IsVisible(), "no line Auction")
+  expectEqual("the line Auction of a saved session", line.alpha, 1)
+  for _, name in ipairs({ "Items", "Total" }) do
+    for _, object in ipairs(game.created) do
+      local row = object.text == name and rawget(object.parent, "copper") and object.parent
+      if row and row.parent == game.window.body then
+        expectEqual("the amounts of a saved session", row.copper.alpha .. row.silver.alpha .. row.gold.alpha, "111")
+      end
+    end
+  end
+  game.press("Back")
+  expectEqual("the place after it", game.place(), place)
+  expectEqual("pale again", line.alpha, 0.65)
+end
+
+do -- The window gets wider for the 100th hour of the present session. Number, place and facts stay in its middle.
+  local game = startSaved({ texts = { QUEUED_STATUS_SUSPENDED = ("x"):rep(20) } })
+  game.press("Start")
+  game.pass(100 * 3600 - 1)
+  game.clickSaved(VALE)
+  local width = game.window.width
+  local function expectMiddle()
+    local left, right = game.edgesOf(game.window.content)
+    for _, part in ipairs({ game.saved.number.parent, game.saved.zone.parent, game.saved.facts }) do
+      local partLeft, partRight = game.edgesOf(part)
+      expectNear("the middle of a part", partLeft + partRight, left + right)
+    end
+  end
+  expectMiddle()
+  game.pass(1)
+  assert(game.window.width > width, "the window does not get wider")
+  expectMiddle()
+  assert(game.readTracker():find("\nRunning, 100:00:00\n", 1, true), "the time of the present session")
+end
+
+do -- What is wider than the window gets smaller letters, and none of it is cut.
+  local game = startSaved()
+  local entry = game.history()[VALE]
+  entry.zones = { { name = ("Long name "):rep(6), kind = "party", seconds = 2520 } }
+  entry.zone, entry.character, entry.isIncomplete = entry.zones[1].name, ("W"):rep(40), true
+  entry.copper, entry.coins = 999999999999, 999999999999 - 20000
+  game.clickSaved(VALE)
+  local left, right = game.edgesOf(game.window.content)
+  for name, part in pairs({ place = game.saved.zone.parent, facts = game.saved.facts }) do
+    local partLeft, partRight = game.edgesOf(part)
+    expectNear("the left end of the " .. name, partLeft, left)
+    expectNear("the right end of the " .. name, partRight, right)
+    assert(part.scale < 1, "the letters of the " .. name .. " are not smaller")
+  end
+  local signLeft = game.edgesOf(game.saved.zone.front)
+  local _, wordRight = game.edgesOf(game.saved.facts.word)
+  assert(signLeft >= left - 1e-6 and wordRight <= right + 1e-6, "a part is outside of the window")
+  game.clickSaved(DUSKWOOD)
+  expectEqual("the letters of a short place", game.saved.zone.parent.scale, 1)
+end
+
+do -- pointing at Back, at the X and at the row
+  local game = startSaved()
+  local function readAt(part)
+    game.mouse.leave()
+    game.mouse.move(part)
+    return game.tooltip.read()
+  end
+  game.clickSaved(VALE)
+  expectEqual("Back without a session", readAt(game.saved.back),
+    "TOPLEFT at BOTTOMLEFT 4 -4 Back to the gold tracker")
+  game.press("Back")
+  game.press("Start")
+  game.clickSaved(VALE)
+  expectEqual("Back beside a session that runs", readAt(game.saved.back), "TOPLEFT at BOTTOMLEFT 4 -4 "
+    .. "Back to your current session\nIt has been counting all the time. (gold)")
+  assert(readAt(game.window.closeButton):find("Your session keeps running.", 1, true), "the X of a saved session")
+  game.press("Back")
+  game.press("Pause")
+  game.clickSaved(VALE)
+  expectEqual("Back beside a paused session", readAt(game.saved.back), "TOPLEFT at BOTTOMLEFT 4 -4 "
+    .. "Back to your current session\nIt is paused. (gold)")
+  expectEqual("a click on it", game.mouse.click(), game.saved.back)
+  expectEqual("its tooltip after the click", game.tooltip.text, nil)
+end
+
+do -- rarities of older loot that the game tells while a saved session is shown
+  local old = copy(OLDER)
+  old.account.history = startSaved():leave().account.history
+  local game = newGame(old, "login", { unloaded = newUnloaded() })
+  game.press("History")
+  game.clickSaved(VALE)
+  for _, id in ipairs(KINDS) do game.answer(id) end
+  game.nextFrame()
+  expectEqual("the bar of the saved one", game.look(), WHOLE_BAR)
+  assert(not game.isGliding(), "the bar of a saved session glides")
+  game.press("Back")
+  expectEqual("the bar of the present one", game.look(), OLD_LOOT)
+end
+
+do -- the 20th and the 100th session: what is shown stays, and the next click shows what is kept
+  local game = startSaved()
+  local kept, entry = #game.history()[VALE].lines, game.history()[VALE]
+  assert(kept > 0 and entry.itemSums, "nothing is kept of the session")
+  local function addNewer(index)
+    game.ns.addEntry(game.history(), { startedAt = entry.startedAt + 90000 + index, zone = "Zone " .. index,
+      character = "Anna", seconds = 60, copper = 1, isIncomplete = false, coins = 1, raritySums = {}, itemSums = {},
+      lines = { "1 1" } })
+  end
+  for index = 1, 98 do addNewer(index) end
+  game.press("History")
+  game.press("History")
+  game.GoldStacksHistory.list:ScrollToElementData(entry)
+  game.clickSaved(100)
+  local read = game.readTracker()
+  local list = game.open("Uncommon")
+  addNewer(99)
+  game.ns.limitLists(game.history(), game.history()[1])
+  assert(not entry.itemSums and entry.isDropped, "the session has lost nothing")
+  expectEqual("the session that has lost its items", game.readTracker(), read)
+  game.mouse.leave()
+  game.wait(1)
+  expectEqual("its list", game.open("Uncommon"), list)
+  game.choose("huge")
+  game.choose(nil)
+  game.open("Coins") -- where the mouse was before, nothing opens, because that has closed the list
+  expectEqual("its list after another text size", game.open("Uncommon"), list)
+  game.press("Back")
+  game.lit = nil
+  game.press("History")
+  game.press("History")
+  game.GoldStacksHistory.list:ScrollToElementData(entry)
+  game.clickSaved(101)
+  expectEqual("the next click", game.readTracker(), read)
+  expectEqual("its bar", game.settle(), WHOLE_BAR)
+  game.open("Coins")
+  expectEqual("its list with the next click", game.open("Uncommon"), "Uncommon 33% 10000c\nSell Price\n"
+    .. "These items were deleted. Only your last 100 sessions keep theirs.")
+end
+
+-- Every way in and out
+
+-- sounds: that it makes. closes: whether the tracker is closed then. isSmall: true if it is small then in any case
+local LEAVES = {
+  ["Back"] = { act = function(game) game.press("Back") end, sounds = "off" },
+  ["a second click"] = { act = function(game) game.clickSaved(VALE) end, sounds = "off" },
+  ["the arrow"] = { act = function(game) game.clickArrow("Minimize") end, sounds = "on", isSmall = true },
+  ["the X"] = { act = clickX, sounds = "quit", closes = true },
+  ["the command"] = { act = function(game) game.type("") end, sounds = "quit", closes = true },
+  ["the button at the minimap"] = { act = function(game) game.clickMinimap() end, sounds = "quit", closes = true },
+  ["the addon list"] = { act = function(game) game.clickMinimap(true) end, sounds = "quit", closes = true },
+  ["its red X"] = { act = function(game) game.deleteSaved(VALE) end, sounds = "" },
+}
+-- The tracker with a running session, or with what Reset has left, in this form and at this place, open or closed.
+-- Returns the game and what the player reads in it before the click, then its place, both also if it is closed by now.
+local function startForm(case)
+  local game = startSaved()
+  game.tellsHeldEdges = case.isHeld
+  if case.hasSession then
+    game.press("Start")
+    game.lootCoins(50 * SILVER)
+    game.pass(100)
+    game.press("Pause") -- which ends the light of the coins
+    game.press("Resume")
+  end
+  if case.isSmall then game.clickArrow("Minimize") end
+  game.drag(700, case.isLow and game.window.height or 700)
+  local read, place = game.readTracker(), game.place()
+  if case.isClosed then game.toggle() end
+  game.takeSounds()
+  return game, read, place
+end
+local function eachForm(play)
+  for number = 0, 31 do
+    local function is(bit) return math.floor(number / bit) % 2 == 1 end
+    local case = { isSmall = is(1), isClosed = is(2), isLow = is(4), hasSession = is(8), isHeld = is(16) }
+    local words = {}
+    for name, isSo in pairs(case) do
+      if isSo then table.insert(words, name) end
+    end
+    table.sort(words)
+    play(case, ", " .. table.concat(words, " "))
+  end
+end
+local LARGE_HEIGHT = 254
+
+eachForm(function(case, at)
+  for name, way in pairs(LEAVES) do
+    at = at:gsub(";.*", "") .. "; " .. name
+    local game, read, place = startForm(case)
+    local left, top = place:match("^(%S+) (%S+),")
+    game.clickSaved(VALE)
+    assert(game.readTracker():sub(1, #WHOLE) == WHOLE, "another session" .. at .. ": " .. game.readTracker())
+    expectEqual("one sound" .. at, game.takeSounds(), "on")
+    expectEqual("its place" .. at, game.place(),
+      ("%s %g, 252 %d"):format(left, math.max(tonumber(top), LARGE_HEIGHT), LARGE_HEIGHT))
+    expectEqual("it is in front" .. at, game.raised, game.window)
+    expectArrow("a saved session" .. at, game)
+    game.clickSaved(DUSKWOOD) -- from one to the other
+    game.clickSaved(VALE)
+    expectEqual("the lit row" .. at, game.litRows(), "Stranglethorn Vale")
+    game.takeSounds()
+
+    way.act(game)
+    expectEqual("the sound of the way back" .. at, game.takeSounds(), way.sounds)
+    expectEqual("no row is lit" .. at, game.litRows(), "")
+    expectEqual("whether it is closed" .. at, game.window:IsVisible(), not way.closes)
+    if way.closes then
+      assert(not game.window.state.isOpen, "it counts as open" .. at)
+      game.toggle()
+    end
+    expectArrow("the way back" .. at, game)
+    local isSmall = way.isSmall or case.isSmall
+    expectEqual("the form" .. at, game.window.state.isSmall == true, isSmall)
+    if isSmall and not case.isSmall then game.clickArrow("Maximize") end
+    expectEqual("what the present says" .. at, game.readTracker(), read)
+    expectEqual("its place at last" .. at, game.place(), place)
+    if not isSmall then expectEqual("the button for the history" .. at, game.press("History"), nil) end
+  end
+end)
+
+-- After a logout in the middle of it the form is that from before, and the next login shows the present.
+eachForm(function(case, at)
+  local game = startForm(case)
+  local before = game.window.state.isSmall
+  game.clickSaved(VALE)
+  local saved = game.leave()
+  expectEqual("the form that is saved" .. at, saved.character.window.isSmall, before)
+  expectEqual("it is saved as open" .. at, saved.character.window.isOpen, true)
+  for key in pairs(saved.character) do
+    assert(key == "window" or key == "session", "something else is saved: " .. key .. at)
+  end
+  game = newGame(saved, "reload")
+  assert(game.readTracker():find("^Gold per Hour\n" .. (case.hasSession and "180000c\n00:01:40" or "No session\n")),
+    "after a reload" .. at .. ": " .. game.readTracker())
+  expectArrow("after a reload" .. at, game)
+  expectEqual("small after a reload" .. at, game.window.state.isSmall == true, case.isSmall)
+end)
+
+-- An error in the list of loot or in the history leaves a tracker that is right, whichever way the player goes.
+for _, broken in ipairs({ "leadLoot", "markShown" }) do
+  for name, way in pairs(LEAVES) do
+    for _, isSmall in ipairs({ false, true }) do
+      local at = (", %s is broken, %s%s"):format(broken, name, isSmall and ", small" or "")
+      local game, read, place = startForm({ isSmall = isSmall, hasSession = true })
+      if isSmall then game.clickArrow("Maximize") end
+      game.pressList()
+      if isSmall then game.clickArrow("Minimize") end
+      local original = game.ns[broken]
+      game.reported = {}
+      local function breakIt() game.ns[broken] = function() error("broken by the test") end end
+      breakIt()
+      local isWithoutError, message = pcall(game.clickSaved, VALE)
+      assert(not isWithoutError and message:find("broken by the test", 1, true), "no error at the click" .. at)
+      assert(game.readTracker():sub(1, #WHOLE) == WHOLE, "another session after an error" .. at)
+      expectArrow("an error at the click" .. at, game)
+      game.ns[broken] = original
+      game.ns.leadLoot(game.history()[VALE])
+      breakIt()
+      pcall(way.act, game)
+      game.ns[broken] = original
+      if way.closes then game.toggle() end
+      expectArrow("an error on the way back" .. at, game)
+      if way.isSmall and not isSmall then game.clickArrow("Maximize") end
+      expectEqual("the present after an error" .. at, game.readTracker(), read)
+      expectEqual("its place after an error" .. at, game.place(), place)
+    end
+  end
+end
+
+do -- what does not lead back: Escape, the history closed, the interface hidden and back
+  local game = startSaved()
+  game.press("Start")
+  game.clickSaved(VALE)
+  local read = game.readTracker()
+  game.escape()
+  assert(not game.GoldStacksHistory:IsVisible(), "Escape leaves the history open")
+  expectEqual("after Escape", game.readTracker(), read)
+  game.uiParent:Hide()
+  game.pass(10)
+  game.uiParent:Show()
+  expectEqual("the interface hidden and back", game.readTracker(), (read:gsub("00:00:00", "00:00:10")))
+  game.pass(1)
+  assert(game.readTracker():find("\nRunning, 00:00:11\n", 1, true), "the clock stands still after that")
+  game.press("Back")
+  game.press("History")
+  expectEqual("no row is lit after all of it", game.litRows(), "")
+end
+
+do -- a click while a list at the bar is open, of the present session and of a saved one
+  local game = startSaved()
+  game.press("Start")
+  game.lootCoins(50 * SILVER)
+  game.loot(SWORD, 3)
+  game.settle()
+  for _, name in ipairs({ "Rare", "Poor" }) do
+    game.open(name)
+    game.clickSaved(name == "Rare" and VALE or DUSKWOOD)
+    assert(not game.isOpen(), "the list stays after a click in the history")
+    game.lit = nil
+    game.look()
+    game.wait(1)
+    assert(not game.isOpen(), "the list comes back after a click in the history")
+  end
+  game.clickSaved(VALE)
+  game.open("Uncommon")
+  game.deleteSaved(VALE)
+  game.lit = nil
+  assert(not game.isOpen(), "the list stays after its session was deleted")
+  expectEqual("the bar after the deletion", game.look(), "Coins 77.1, Rare 216.0")
+  game.clickSaved(DUSKWOOD)
+  game.open("Coins")
+  game.press("Back")
+  game.lit = nil
+  assert(not game.isOpen(), "the list stays after Back")
+  expectEqual("the bar after it", game.look(), "Coins 77.1, Rare 216.0")
+  expectClosed("after Back", game)
+end
+
+do -- right after Reset: the very session that Reset has saved, and back to its words
+  local game = startSaved()
+  local read = game.readTracker()
+  game.clickSaved(DUSKWOOD)
+  expectEqual("the session of the last Reset", game.readTracker():match("^Saved Session\n(.-)\n"), "4000c per hour")
+  expectEqual("with its bar", game.look(), "Coins 216.0")
+  game.press("Back")
+  expectEqual("its words again", game.readTracker(), read)
+  game.clickSaved(VALE)
+  local list = game.open("Poor")
+  game.deleteSaved(DUSKWOOD)
+  expectEqual("another one was deleted", game.readTracker(), WHOLE .. "No session running\n[Back]")
+  expectEqual("the list at the bar after that", game.read(), list)
+  game.press("Back")
+  expectEqual("the words after it was deleted", game.readTracker(), NO_SESSION)
+end
+
+do -- what lights up for loot in the moment of the click does not go on behind a saved session
+  local game = startSaved()
+  game.press("Start")
+  game.lootCoins(SILVER)
+  game.loot(JAW)
+  local function countLights() return select(2, game.readTracker():gsub("light", "")) end
+  expectEqual("the lights for loot, and that of the session", countLights(), 3)
+  game.clickSaved(VALE)
+  expectEqual("the lights behind a saved session", countLights(), 0)
+  game.press("Back")
+  expectEqual("only the light of the session", countLights(), 1)
 end
 
 print("rarity_test: ok")

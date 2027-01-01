@@ -2,7 +2,8 @@
 -- Loads the files of GoldStacks.toc with stand-ins for the bags and the game's functions and a few saved sessions,
 -- presses the buttons, moves the windows, scrolls, points at rows, clicks and drags them, answers the question, changes
 -- the settings, and looks at what the history window shows and where it stands. The stand-ins stop the test at any
--- global name they do not have. What the window with the loot shows after a click is in tests/loot_test.lua.
+-- global name they do not have. What the tracker shows of a session after a click is in tests/rarity_test.lua, and what
+-- the window with the loot shows of it in tests/loot_test.lua.
 
 local standIns = dofile("tests/own_frames.lua")
 standIns.add("session_frames", "tsm_frames", "gold_frames")
@@ -29,7 +30,7 @@ local RESET, NO_SESSION = "Session saved / 3g per hour | 1g50s | 0c | 1g50s",
   "No session / Start one to count your gold. |  |  | "
 local LEFT_OUT = "Sessions under a minute or with nothing counted aren't saved."
 -- In the tooltip of a row, the last line of each, and the notes
-local CLICK, HIDE = "<Click to show loot> (green)", "<Click to hide loot> (green)"
+local CLICK, HIDE = "<Click to show this session> (green)", "<Click to go back> (green)"
 local ON_LEFT = "ANCHOR_LEFT " -- in front of them if the tooltip hangs there, see game.tooltip
 local WHY_INCOMPLETE = "Incomplete: some loot was not counted. (white)"
 local SECOND_MISSED = "Auction prices were off for some loot. (white)"
@@ -441,12 +442,23 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
     return table.concat(lit, ", ")
   end
 
+  -- The gold per hour of the saved session in the tracker, "" while that shows the present or is closed
+  local savedNumber = find("number of a saved session", function(object)
+    return object.font == "NumberFontNormalLarge" and object.parent.parent.parent == tracker.body
+  end)
+  function game.shown()
+    local isSaved = savedNumber:IsVisible()
+    if tracker:IsVisible() then
+      expectEqual("the title of the tracker", tracker.title.text, isSaved and "Saved Session" or "Gold per Hour")
+    end
+    return isSaved and savedNumber.text or ""
+  end
   -- The number on top of the window with the loot, "" while that is closed
   function game.loot()
     return game.GoldStacksLoot:IsVisible() and game.GoldStacksLoot.number.text or ""
   end
   function game.clickLootX() game.GoldStacksLoot.closeButton.scripts.OnClick(game.GoldStacksLoot.closeButton) end
-  function game.clickLoot() ns.toggleLoot(tracker, ns.getEndedEntry()) end -- as the button in front of Total
+  function game.clickLoot() ns.toggleLoot(tracker, ns.getShownEntry()) end -- as the button in front of Total
   function game.takeSounds()
     local sounds = table.concat(game.sounds, " ")
     for index = #game.sounds, 1, -1 do game.sounds[index] = nil end
@@ -482,6 +494,7 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
     return table.concat(parts, " | ")
   end
   function game.clickTrackerArrow(word) standIns.clickArrow(tracker, word) end
+  function game.clickTrackerX() tracker.closeButton.scripts.OnClick(tracker.closeButton, "LeftButton", false) end
   function game.pointAtTracker() tracker.scripts.OnEnter(tracker) end
 
   -- The zones of the rows that light up
@@ -1855,42 +1868,52 @@ do -- "Not the best", and TradeSkillMaster gets its prices late: the history ask
   expectEqual("TSM has them now", game.tooltip(), "Auction Value per Hour: 100g (gold)\n\n" .. CREDIT .. CLICK)
 end
 
--- Clicking a row: "Loot of a saved session". The number on top of the other window tells whose loot it shows.
+-- Clicking a row: the tracker shows that session, and the next click on it leads back to the present. The gold per hour
+-- there tells which one it is. The list of loot does not open by it, but an open one goes along: the number on top of
+-- it tells whose loot it shows.
 
-do -- "From row to row", with the tooltip that says what the next click does, at once
+for _, hasLoot in ipairs({ false, true }) do -- from row to row, with the tooltip that says at once what a click does
+  local at = hasLoot and ", with the loot open" or ""
+  local function lootOf(amount) return hasLoot and amount or "" end
+  local side = hasLoot and ON_LEFT or "" -- away from the list of loot, which stands on the right
   local game = open(savedEntries())
+  if hasLoot then game.clickLoot() end
   game.takeSounds()
   game.point(1)
-  expectEqual("nothing opens before the click", game.loot() .. game.tooltip(), CLICK)
+  expectEqual("nothing happens before the click" .. at, game.shown() .. game.tooltip(), side .. CLICK)
+  expectEqual("the loot before the click" .. at, game.loot(), lootOf("1g 50s"))
   game.click()
-  expectEqual("the loot of the first", game.loot(), "50g")
-  expectEqual("the row under the mouse", game.lit(), "Felwood 0.5")
-  expectEqual("its tooltip after the click", game.tooltip(), ON_LEFT .. HIDE)
+  expectEqual("the first" .. at, game.shown(), "50g")
+  expectEqual("its loot" .. at, game.loot(), lootOf("50g"))
+  expectEqual("the row under the mouse" .. at, game.lit(), "Felwood 0.5")
+  expectEqual("its tooltip after the click" .. at, game.tooltip(), side .. HIDE)
   game.updateTooltip()
-  expectEqual("its tooltip later", game.tooltip(), ON_LEFT .. HIDE)
+  expectEqual("its tooltip later" .. at, game.tooltip(), side .. HIDE)
   game.pointAtX(1)
-  expectEqual("the X of the open one", game.lit() .. ", " .. game.tooltip(), "Felwood 1, Delete (gold)")
+  expectEqual("the X of the open one" .. at, game.lit() .. ", " .. game.tooltip(), "Felwood 1, Delete (gold)")
   game.point(3)
-  expectEqual("the open one and the one pointed at", game.lit(), "Felwood open, Westfall 0.5")
-  expectEqual("the tooltip of another one", game.tooltip(), ON_LEFT .. CLICK)
+  expectEqual("the open one and the one pointed at" .. at, game.lit(), "Felwood open, Westfall 0.5")
+  expectEqual("the tooltip of another one" .. at, game.tooltip(), side .. CLICK)
   game.click()
-  expectEqual("the loot of another one", game.loot(), "1g 27s 50c")
-  expectEqual("its row", game.lit(), "Westfall 0.5")
-  expectEqual("its tooltip", game.tooltip(), ON_LEFT .. HIDE)
+  expectEqual("another one" .. at, game.shown(), "62s 15c")
+  expectEqual("the loot of another one" .. at, game.loot(), lootOf("1g 27s 50c"))
+  expectEqual("its row" .. at, game.lit(), "Westfall 0.5")
+  expectEqual("its tooltip" .. at, game.tooltip(), side .. HIDE)
   game.pointAway()
-  expectEqual("it stays lit", game.lit(), "Westfall open")
+  expectEqual("it stays lit" .. at, game.lit(), "Westfall open")
   game.point(3)
   game.click()
-  expectEqual("the third click closes it", game.loot(), "")
-  expectEqual("the row after it", game.lit() .. ", " .. game.tooltip(), "Westfall 0.5, " .. CLICK)
+  expectEqual("the third click leads back" .. at, game.shown(), "")
+  expectEqual("the loot after it" .. at, game.loot(), lootOf("1g 50s"))
+  expectEqual("the row after it" .. at, game.lit() .. ", " .. game.tooltip(), "Westfall 0.5, " .. side .. CLICK)
   game.pointAway()
-  expectEqual("no row is lit", game.lit(), "")
-  expectEqual("the sounds", game.takeSounds(), "on on quit")
+  expectEqual("no row is lit" .. at, game.lit(), "")
+  expectEqual("the sounds" .. at, game.takeSounds(), "on on off")
 end
 
--- The tooltip of a row hangs on its right, over the list if that stands there. Then it hangs on the left.
+-- The tooltip of a row hangs on its right, over the list of loot if that stands there. Then it hangs on the left.
 do
-  -- Points at another row and at the one whose loot is open.
+  -- Points at another row and at the one that the tracker shows.
   local function expectSide(name, game, side)
     game.point(2)
     expectEqual("the tooltip of another row, the list " .. name, game.tooltip(), side .. CLICK)
@@ -1903,16 +1926,18 @@ do
   game.point(1)
   expectEqual("the tooltip without a list", game.tooltip(), CLICK)
   game.click()
+  expectSide("is closed", game, "")
+  game.clickLoot()
   assert(loot:GetLeft() > history:GetRight(), "the list does not open on the right")
-  expectEqual("the tooltip in the moment of the click", game.tooltip(), ON_LEFT .. HIDE)
-  game.updateTooltip()
-  expectEqual("the tooltip after the click", game.tooltip(), ON_LEFT .. HIDE)
   expectSide("where it has opened", game, ON_LEFT)
+  game.updateTooltip()
+  expectEqual("the tooltip later", game.tooltip(), ON_LEFT .. HIDE)
   game.pointAtX(1)
   expectEqual("the tooltip of the X", game.tooltip(), "Delete (gold)")
   game.point(1)
   game.click()
-  expectEqual("the tooltip in the moment in which the list closes", game.tooltip(), CLICK)
+  expectEqual("the tooltip in the moment of a click", game.tooltip(), ON_LEFT .. CLICK)
+  game.clickLoot()
   game.point(2)
   expectEqual("the tooltip after the list has closed", game.tooltip(), CLICK)
 
@@ -1921,6 +1946,7 @@ do
   game.setScreen(SCREEN_WIDTH, SCREEN_HEIGHT + 32)
   game.point(1)
   game.click()
+  game.clickLoot()
   for name, case in pairs({
     ["on the right"] = { 700, 100, 276, 100, ON_LEFT },
     ["far on the right and lower"] = { 1000, 370, 276, 100, ON_LEFT },
@@ -1937,19 +1963,19 @@ do
   -- Opened again where the player has left it
   game.drag(loot, 0, 50)
   game.drag(history, 600, 100)
-  game.point(1)
-  game.click()
-  game.click()
-  expectEqual("the tooltip after a click that opens the list on the left", game.tooltip(), HIDE)
+  game.clickLoot()
+  game.clickLoot()
+  expectSide("is open again on the left", game, "")
 
-  -- More room on the left of the history. Before the list has its place, it stands in the middle of the screen, which
-  -- is further right than this history.
+  -- The tracker stands at the right edge of the screen, so the list opens beyond the history on its left.
   game = open(savedEntries())
-  game.drag(game.GoldStacksHistory, 540, 100)
+  game.drag(game.GoldStacksTracker, SCREEN_WIDTH - 260, 100)
+  game.drag(game.GoldStacksHistory, SCREEN_WIDTH - 580, 100)
+  game.clickLoot()
+  assert(game.GoldStacksLoot:GetRight() < game.GoldStacksHistory:GetLeft(), "the list does not open on the left")
   game.point(1)
   game.click()
-  assert(game.GoldStacksLoot:GetRight() < game.GoldStacksHistory:GetLeft(), "the list does not open on the left")
-  expectEqual("the tooltip in the moment of a click that opens the list on the left", game.tooltip(), HIDE)
+  expectEqual("the tooltip in the moment of a click, the list on the left", game.tooltip(), HIDE)
 
   game = open(savedEntries())
   game.clickLoot() -- the running session, in the same window
@@ -1958,60 +1984,109 @@ do
   expectEqual("the tooltip beside the running session", game.tooltip(), ON_LEFT .. CLICK)
 end
 
--- The loot closes or changes in another way, with the mouse on its row and away from it.
-for name, change in pairs({
-  ["the X of the other window"] = function(game) game.clickLootX() end,
-  ["the running session instead"] = function(game) game.clickLoot() end,
-  ["the game closes the other window"] = function(game) game.GoldStacksLoot:Hide() end,
+-- The tracker goes back to the present in every other way, with the mouse on the row and away from it, and with the
+-- loot of that session open and closed.
+for name, leave in pairs({
+  ["Back"] = function(game) game.press("Back") end,
+  ["the arrow"] = function(game) game.clickTrackerArrow("Minimize") end,
+  ["the X of the tracker"] = function(game) game.clickTrackerX() end,
+  ["the command"] = function(game) game.toggleTracker() end,
 }) do
   for _, isPointed in ipairs({ true, false }) do
-    local at = ", " .. name .. (isPointed and ", pointed at" or "")
-    local game = open(savedEntries())
-    game.point(2)
-    game.click()
-    if not isPointed then game.pointAway() end
-    change(game)
-    expectEqual("the row" .. at, game.lit(), isPointed and "Eastern Plaguelands 0.5" or "")
-    local side = game.loot() ~= "" and ON_LEFT or "" -- away from the list, which one of them leaves open
-    expectEqual("its tooltip" .. at, game.tooltip(), isPointed and side .. CLICK or "")
+    for _, hasLoot in ipairs({ true, false }) do
+      local at = ", " .. name .. (isPointed and ", pointed at" or "") .. (hasLoot and ", with its loot" or "")
+      local game = open(savedEntries())
+      game.point(2)
+      game.click()
+      if hasLoot then game.clickLoot() end
+      game.point(2)
+      if not isPointed then game.pointAway() end
+      expectEqual("before" .. at, game.shown() .. " " .. game.loot(), "200g " .. (hasLoot and "100g" or ""))
+      leave(game)
+      expectEqual("after" .. at, game.shown(), "")
+      expectEqual("the loot after it" .. at, game.loot(), hasLoot and "1g 50s" or "")
+      expectEqual("the row" .. at, game.lit(), isPointed and "Eastern Plaguelands 0.5" or "")
+      expectEqual("its tooltip" .. at, game.tooltip(), isPointed and (hasLoot and ON_LEFT or "") .. CLICK or "")
+    end
   end
 end
 
-do -- the history closes and opens again beside the loot, and gets another Text Size
+-- The row is lit by what the tracker shows and not by the loot of it.
+for name, change in pairs({
+  ["the X of the other window"] = function(game) game.clickLootX() end,
+  ["the button in the tracker"] = function(game) game.clickLoot() end,
+  ["the game closes the other window"] = function(game) game.GoldStacksLoot:Hide() end,
+}) do
   local game = open(savedEntries())
   game.point(2)
   game.click()
-  game.press("History")
-  expectEqual("the loot without the history", game.loot(), "100g")
-  game.press("History")
-  expectEqual("the row after opening it again", game.lit(), "Eastern Plaguelands open")
-  game.set("scale", 2)
-  expectEqual("the row at 200%", game.lit(), "Eastern Plaguelands open")
-  game.escape()
-  expectEqual("both after Escape", game.loot() .. tostring(game.isOpen()), "false")
-  game.press("History")
-  expectEqual("the row after Escape", game.lit(), "")
+  game.clickLoot()
+  game.pointAway()
+  change(game)
+  expectEqual("the loot is closed by " .. name, game.loot(), "")
+  expectEqual("the tracker after " .. name, game.shown(), "200g")
+  expectEqual("the row after " .. name, game.lit(), "Eastern Plaguelands open")
+  game.point(2)
+  expectEqual("its tooltip after " .. name, game.tooltip(), HIDE)
 end
 
--- "Reset that saves": the list goes on with the saved session, whose row is lit. Else the row that was open stays so.
-for _, isSaved in ipairs({ false, true }) do
+do -- another Text Size, and the history closes and opens again
   local game = open(savedEntries())
-  if isSaved then
+  game.point(2)
+  game.click()
+  game.clickLoot()
+  game.pointAway()
+  game.set("scale", 2)
+  expectEqual("the row at 200%", game.lit(), "Eastern Plaguelands open")
+  game.close()
+  expectEqual("the others without the history", game.shown() .. " " .. game.loot(), "200g 100g")
+  game.press("Back")
+  expectEqual("the button for the history is not pressed in", game.button(), "Up")
+  game.press("History")
+  expectEqual("the row after Back", game.lit(), "")
+  game.point(2)
+  game.click()
+  game.escape()
+  expectEqual("both windows after Escape", game.loot() .. tostring(game.isOpen()), "false")
+  expectEqual("the tracker after Escape", game.shown(), "200g")
+end
+
+-- Reset: the list goes on with the saved session, and no row is lit, neither for it nor for one that the tracker has
+-- shown before.
+for _, hasShown in ipairs({ false, true }) do
+  local game = open(savedEntries())
+  if hasShown then
     game.point(1)
     game.click()
     game.pointAway()
-  else
-    game.clickLoot()
-    expectEqual("no row for the running session", game.lit(), "")
   end
+  game.clickLoot()
+  if hasShown then game.press("Back") end
+  expectEqual("no row for the running session", game.lit(), "")
   game.press("Reset")
-  expectEqual("the row after Reset", game.lit(), isSaved and "Felwood open" or "Duskwood open")
-  expectEqual("the loot after Reset", game.loot(), isSaved and "50g" or "1g 50s")
+  expectEqual("the row after Reset", game.lit(), "")
+  expectEqual("the loot after Reset", game.loot(), "1g 50s")
   expectEqual("the new one lights up", game.flashes(), "Duskwood")
 end
 
--- The wheel turns under a mouse that rests, and the open row comes and goes. Never more than two rows are lit, and one
--- of them has the X.
+do -- Another dungeon ends the running session meanwhile: the new row lights up, and that of the shown one stays lit.
+  local game = open(savedEntries(), { zones = { { name = "Duskwood", seconds = 1800 } } })
+  game.press("Resume")
+  game.point(1)
+  game.click()
+  game.clickLoot()
+  game.pointAway()
+  game.enter("Wailing Caverns")
+  expectEqual("the rows after a door", game.zones(), "Duskwood, Felwood, Eastern Plaguelands, Westfall, Unknown")
+  expectEqual("lit after a door", game.lit(), "Felwood open")
+  expectEqual("the new one lights up", game.flashes(), "Duskwood")
+  expectEqual("what is shown after a door", game.shown() .. " " .. game.loot(), "50g 50g")
+  game.press("Back")
+  expectEqual("its note after Back", game.note(), "Your last session was saved.")
+end
+
+-- The wheel turns under a mouse that rests, and the row that the tracker shows comes and goes. Never more than two rows
+-- are lit, and one of them has the X.
 for _, leavesAtOnce in ipairs({ false, true }) do
   for _, isX in ipairs({ false, true }) do
     local entries = {}
@@ -2045,28 +2120,28 @@ do
   game.point(1)
   for _, button in ipairs({ "RightButton", "MiddleButton", "Button4" }) do
     game.click(button)
-    expectEqual("a click with the " .. button, game.loot() .. game.takeSounds(), "")
+    expectEqual("a click with the " .. button, game.shown() .. game.takeSounds(), "")
   end
   game.askToDelete(1)
-  expectEqual("a click on the X", game.loot() .. tostring(game.box.isOpen), "true")
+  expectEqual("a click on the X", game.shown() .. tostring(game.box.isOpen), "true")
   game.box.press("Cancel")
   game.point(2)
   game.click()
   game.askToDelete(2)
-  expectEqual("a click on the X of the open one", game.loot(), "100g")
+  expectEqual("a click on the X of the open one", game.shown(), "200g")
 end
 
--- "Drag on a row": the window moves, and no list opens or closes, whatever the client says at the end.
+-- A drag on a row: the window moves, and the tracker shows what it did before, whatever the client says at the end.
 for _, clickAfterDrag in ipairs({ "none", "first", "last" }) do
   for _, isOpenBefore in ipairs({ false, true }) do
     for _, distance in ipairs({ 1, 120 }) do
-      local at = (", %d away, click %s%s"):format(distance, clickAfterDrag, isOpenBefore and ", its loot is open" or "")
+      local at = (", %d away, click %s%s"):format(distance, clickAfterDrag, isOpenBefore and ", it is shown" or "")
       local game = open(savedEntries())
       game.clickAfterDrag = clickAfterDrag
       local history = game.GoldStacksHistory
       game.point(2)
       if isOpenBefore then game.click() end
-      local expected, left, top = game.loot(), history:GetLeft(), history:GetTop()
+      local expected, left, top = game.shown(), history:GetLeft(), history:GetTop()
       game.takeSounds()
       game.dragRow(2, distance, -distance, function()
         expectEqual("the tooltip during the drag" .. at, game.tooltip(), "")
@@ -2076,15 +2151,15 @@ for _, clickAfterDrag in ipairs({ "none", "first", "last" }) do
       expectEqual("the window after the drag" .. at, tostring(history.isMoving) .. tostring(history.isBeingDragged),
         "falsefalse")
       expectEqual("dragged by the player" .. at, history:IsUserPlaced(), true)
-      expectEqual("the loot after the drag" .. at, game.loot() .. game.takeSounds(), expected)
+      expectEqual("the tracker after the drag" .. at, game.shown() .. game.takeSounds(), expected)
       expectEqual("the row after the drag" .. at, game.lit(), "Eastern Plaguelands 0.5")
       -- The next click counts again, and so does one after a drag by the window itself.
       game.click()
-      expectEqual("a click after the drag" .. at, game.loot(), isOpenBefore and "" or "100g")
+      expectEqual("a click after the drag" .. at, game.shown(), isOpenBefore and "" or "200g")
       game.drag(history, 400, 100)
       game.point(1)
       game.click()
-      expectEqual("a click after a drag by the title" .. at, game.loot(), "50g")
+      expectEqual("a click after a drag by the title" .. at, game.shown(), "50g")
     end
   end
 end
@@ -2092,11 +2167,11 @@ end
 -- What can happen while the player drags. After the first four the row is gone, and the drag has to be over.
 for name, case in pairs({
   ["the wheel turns"] = { function(game) game.scroll(5) end, true },
-  ["a Reset"] = { function(game) game.press("Reset") end, true },
+  ["another dungeon"] = { function(game) game.enter("Wailing Caverns") end, true },
   ["a new Text Size"] = { function(game) game.set("scale", 2) end, true },
   Escape = { function(game) game.escape() end, true },
   ["the wheel turns by one, and the row is still there"] = { function(game) game.scroll(1) end, false },
-  ["the loot of another one closes"] = { function(game) game.clickLootX() end, false },
+  ["the tracker goes back"] = { function(game) game.press("Back") end, false },
   ["the right button is pressed too"] = { function(_, row)
     row.scripts.OnMouseDown(row, "RightButton")
   end, false },
@@ -2107,12 +2182,13 @@ for name, case in pairs({
         forgetsHiddenRows and ", hidden rows hear nothing" or "")
       local entries = {}
       for index = 1, 12 do entries[index] = newEntry(21, "Zone " .. index, 3600, "Anna", 10000 * index) end
-      local game = open(entries)
+      local game = open(entries, { zones = { { name = "Duskwood", seconds = 1800 } } })
+      game.press("Resume")
       game.clickAfterDrag, game.forgetsHiddenRows = clickAfterDrag, forgetsHiddenRows
       local history = game.GoldStacksHistory
       game.point(4)
       game.click()
-      local expected = (name == "Escape" or name == "the loot of another one closes") and "" or "4g"
+      local expected = name == "the tracker goes back" and "" or "4g"
       game.dragRow(3, 30, 20, function()
         case[1](game, history.list.getRows()[3])
         expectEqual("whether the drag is over" .. at, not history.isMoving, case[2])
@@ -2120,12 +2196,12 @@ for name, case in pairs({
       end)
       expectEqual("the end of the drag" .. at, tostring(history.isMoving) .. tostring(history.isBeingDragged),
         "falsefalse")
-      expectEqual("the loot after the drag" .. at, game.loot(), expected)
+      expectEqual("the tracker after the drag" .. at, game.shown(), expected)
       if game.isOpen() then
         game.point(2)
         local zone = history.list.getRows()[2].zone.text
         game.click()
-        expectEqual("a click after that" .. at, game.loot(), zone == "Zone 4" and "" or zone:match("%d+$") .. "g")
+        expectEqual("a click after that" .. at, game.shown(), zone == "Zone 4" and "" or zone:match("%d+$") .. "g")
       end
     end
   end
@@ -2195,10 +2271,10 @@ for _, answer in ipairs({ "Cancel", "Escape" }) do
   expectEqual("shown after " .. answer, game.zones(), "Felwood, Westfall, Tanaris")
 end
 
--- "With a list of loot": the question names it where there is one. The entry goes with its lines, and nothing else.
--- "Deleting the session that is shown" and "Deleting another one"
-for _, shown in ipairs({ 0, 1, 2 }) do -- the row whose loot is open, 0 for none
-  local at = shown > 0 and ", the loot of row " .. shown .. " is open" or ""
+-- With a list of loot the question names it. The entry goes with its lines, and nothing else. If the tracker shows it,
+-- that goes back to the paused session, and its loot with it.
+for _, shown in ipairs({ 0, 1, 2 }) do -- the row that the tracker shows with its loot, 0 for none
+  local at = shown > 0 and ", row " .. shown .. " is shown" or ""
   local entries = threeEntries()
   entries[1].lines = { entries[1].startedAt .. " 500000" }
   entries[2].lines, entries[2].isCut = { entries[2].startedAt .. " 1", entries[2].startedAt .. " 2" }, true
@@ -2209,6 +2285,7 @@ for _, shown in ipairs({ 0, 1, 2 }) do -- the row whose loot is open, 0 for none
   if shown > 0 then
     game.point(shown)
     game.click()
+    game.clickLoot()
   end
   game.takeSounds()
   game.askToDelete(3)
@@ -2219,7 +2296,8 @@ for _, shown in ipairs({ 0, 1, 2 }) do -- the row whose loot is open, 0 for none
     "Delete this session and its loot list?\nWestfall, 12/22/26, 100g per hour")
   expectEqual("the loot while the game asks" .. at, game.loot(), ({ [0] = "", "50g", "100g" })[shown])
   game.box.press("Delete")
-  expectEqual("the loot after it" .. at, game.loot(), shown == 1 and "50g" or "")
+  expectEqual("the tracker after it" .. at, game.shown(), shown == 1 and "50g" or "")
+  expectEqual("the loot after it" .. at, game.loot(), ({ [0] = "", "50g", "1g 50s" })[shown])
   expectEqual("no sound of ours" .. at, game.takeSounds(), "")
   assert(#entries == 2 and entries[1] == first and entries[2] == third, "another one was deleted" .. at)
   assert(first.lines == firstLines and #firstLines == 1, "lines of another one were changed" .. at)
@@ -2575,20 +2653,22 @@ for _, name in ipairs({ "closeLoot", "forgetEnd" }) do
   expectEqual("one more of 43, " .. name, #game.reported .. " " .. calls, "2 44")
 end
 
--- The tracker shows the amounts of one session and the list the loot of another one. One of both raises an error when
--- it should let go, and the other one does so all the same, whichever session comes first in the history. The tracker
--- draws with the first of these functions, and the list closes with the second.
-for _, name in ipairs({ "clearRow", "markLoot" }) do
+-- The tracker shows the amounts of one session after Reset and the list the loot of the one before. One of both raises
+-- an error when it should let go, and the other one does so all the same, whichever session comes first in the history.
+-- The tracker draws with the first of these functions, and the list closes with the second.
+for _, name in ipairs({ "clearRow", "setLootButton" }) do
   for _, isAbove in ipairs({ false, true }) do
     local at = (", an error in %s, the other session %s"):format(name, isAbove and "above it" or "below it")
     local entries = threeEntries()
-    local game = open(entries, { startedAt = isAbove and newEntry(1).startedAt or nil })
+    local game = open(entries, { startedAt = not isAbove and -1 or nil })
     game.press("Reset")
-    expectEqual("the place of the saved session" .. at, entries[isAbove and 4 or 1].zone, "Duskwood")
-    entries[2].lines = { entries[2].startedAt .. " 100" }
-    game.point(2)
-    game.click()
-    assert(game.loot() ~= "", "the list is not open" .. at)
+    game.clickLoot()
+    game.press("Start") -- the clock of the server stands at 0 here
+    game.farm(3600, 20000)
+    game.press("Reset")
+    expectEqual("the places of both" .. at, zonesIn(entries), isAbove
+      and "Duskwood, Felwood, Westfall, Tanaris, Westfall" or "Felwood, Westfall, Tanaris, Westfall, Duskwood")
+    expectEqual("what both show" .. at, game.told():match("/ (.-) |") .. ", " .. game.loot(), "2g per hour, 1g 50s")
     game.breakFunction(name)
     game.clear()
     expectEqual("nothing is saved" .. at, #entries, 0)
@@ -2599,6 +2679,71 @@ for _, name in ipairs({ "clearRow", "markLoot" }) do
         "No session / Start one to count your gold.")
     end
     expectEqual("errors handed on" .. at, #game.reported, 1)
+  end
+end
+
+-- The tracker shows a saved session, and the player deletes it with its X or clears the history. The tracker goes back
+-- to the present, whatever that is, and the loot goes along or closes, without a sound. Also if one of the two raises
+-- an error meanwhile, and wherever a session stands that Reset has saved just before.
+for _, present in ipairs({ "paused", "running", "saved", "not saved" }) do
+  for _, way in ipairs({ "X", "Clear History" }) do
+    for _, hasLoot in ipairs({ false, true }) do
+      for _, isAbove in ipairs({ false, true }) do
+        for _, broken in ipairs({ "nothing", "restRow", "leadLoot", "closeLoot" }) do
+          local at = (", the present is %s, %s, %s, %s, %s is broken"):format(present, way,
+            hasLoot and "with its loot" or "without its loot", isAbove and "above" or "below", broken)
+          local hasSession = present == "paused" or present == "running"
+          local entries = threeEntries()
+          local wanted = entries[2]
+          table.insert(entries, 3, newEntry(22, "Westfall", 3600, "Anna", 1000000, true)) -- equal in everything
+          local game = open(entries, { startedAt = not isAbove and newEntry(1).startedAt or nil })
+          if present == "running" then game.press("Resume") end
+          if present == "not saved" then game.farm(30, 15000) end
+          if not hasSession then game.press("Reset") end
+          local row = present == "saved" and isAbove and 3 or 2
+          assert(entries[row] == wanted, "another order" .. at)
+          game.point(row)
+          game.click()
+          if hasLoot then game.clickLoot() end
+          expectEqual("before it" .. at, game.shown() .. " " .. game.loot(), "100g " .. (hasLoot and "100g" or ""))
+
+          -- The other one of the same place, day and amounts changes nothing.
+          game.takeSounds()
+          game.askToDelete(row + 1)
+          game.box.press("Delete")
+          game.pointAway()
+          expectEqual("the other one" .. at, game.shown() .. " " .. game.loot(), "100g " .. (hasLoot and "100g" or ""))
+          expectEqual("its row" .. at, game.lit(), "Westfall open")
+          assert(entries[row] == wanted, "the wrong one was deleted" .. at)
+
+          local isBroken = broken ~= "nothing"
+          if isBroken then game.breakFunction(broken) end
+          if way == "X" then
+            game.askToDelete(row)
+            game.box.press("Delete")
+          else
+            game.clear()
+          end
+          game.pointAway()
+          expectEqual("what is lit" .. at, game.lit(), "")
+          expectEqual("no sound" .. at, game.takeSounds(), "")
+          expectEqual("how many are left" .. at, #entries, way == "X" and (present == "saved" and 3 or 2) or 0)
+          local isLootBroken = broken == "leadLoot" or broken == "closeLoot"
+          if not isLootBroken then
+            expectEqual("the loot" .. at, game.loot(), hasLoot and hasSession and "1g 50s" or "")
+          end
+          if broken ~= "restRow" then
+            expectEqual("the tracker" .. at, game.shown(), "")
+            if not hasSession then
+              expectEqual("its words" .. at, game.told(), present == "not saved"
+                and "Not saved / It was under one minute. |  |  | " or way == "X" and RESET or NO_SESSION)
+            end
+          elseif isBroken then
+            expectEqual("errors handed on" .. at, #game.reported, 1)
+          end
+        end
+      end
+    end
   end
 end
 

@@ -1,7 +1,7 @@
 -- The history of the gold tracker: what is its own in the window of HistoryWindow.lua, which draws the entries and
 -- deletes them. Here are its texts, gold per hour in two columns of coins, the second value and the notes in the
--- tooltip, the click that shows the loot of an entry in the window of LootWindow.lua, and colorblind mode, which
--- changes the coins. The list is GoldStacksDB.history, which Tracker.lua fills.
+-- tooltip, the click that shows an entry in the tracker, and colorblind mode, which changes the coins. The list is
+-- GoldStacksDB.history, which Tracker.lua fills.
 
 local _, ns = ...
 local sizes = ns.sizes
@@ -53,7 +53,8 @@ local function writeTooltip(entry, isBelowPlaces)
     ns.addAuctionNote()
   end
   beginPart()
-  GameTooltip_AddInstructionLine(GameTooltip, ns.isLootOpen(entry) and "<Click to hide loot>" or "<Click to show loot>")
+  GameTooltip_AddInstructionLine(GameTooltip,
+    ns.isSavedShown(entry) and "<Click to go back>" or "<Click to show this session>")
 end
 
 -- HistoryWindow.lua says what each field is for.
@@ -97,15 +98,14 @@ local history = ns.createHistory({
   end,
   needsTooltip = function() return true end,
   writeTooltip = writeTooltip,
-  -- What these three call is from LootWindow.lua, which loads later.
-  hangsLeft = function(window) return ns.isLootRightOf(window) end,
-  click = function(entry, window) ns.toggleLoot(window, entry) end,
-  isOpen = function(entry) return ns.isLootOpen(entry) end,
+  hangsLeft = function(window) return ns.isLootRightOf(window) end, -- from LootWindow.lua, which loads later
+  click = ns.toggleSaved,
+  isOpen = ns.isSavedShown,
   onDelete = ns.dropSaved,
 })
 
 ns.toggleHistory, ns.showSaved = history.toggle, history.showSaved
-ns.markLoot = history.markOpen
+ns.markShown = history.markOpen
 
 -- The owner is the window. It comes as the first argument, which update must not take for keepsPlace.
 CVarCallbackRegistry:RegisterCallback("colorblindMode", function() history.update() end, history.window)

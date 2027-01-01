@@ -25,6 +25,7 @@ local findAll, findWords, measure = spacing.findAll, spacing.findWords, spacing.
 --   openLoot(entry): the list of loot opens anew with this entry, nil for the session of the gold tracker
 --   lootCoins(): the running session gets 5 copper
 --   enter(name): the character goes into this dungeon, or out of it for nil
+--   clickSaved(entry): a click on this session in the history: the tracker shows it, or the present again
 --   getPieces(): the frames over the pieces of the bar that hear the mouse, from the left
 --   openPiece(piece): points at one of them until its list is there. Returns that list
 --   drawWords(pair, top, bottom, room, right): as ns.drawWords, in the field plain, a window with nothing else in it
@@ -218,6 +219,7 @@ local function newGame(language, isPlain)
     ns.toggleLoot(game.tracker, entry)
   end
   function game.closeLoot() game.GoldStacksLoot:Hide() end
+  game.clickSaved = ns.toggleSaved
   function game.lootCoins() fire("CHAT_MSG_MONEY", "You loot 5 Copper") end
   function game.enter(name)
     game.instance = name and { name, "party" }
@@ -477,6 +479,26 @@ local function newSecondSession(seconds, isRunning, amount, second, fields)
   return session
 end
 
+-- Adds what the tracker has only while it shows a saved session. parts: from describeTracker. Returns these parts.
+local function addSavedParts(game, parts)
+  local saved = standIns.findSaved(game.created, game.tracker)
+  parts.add(saved.number, "number", "the number of a saved session", "saved number")
+  parts.add(saved.perHour, "perHour", '"per hour" behind it', "saved number",
+    { isCentered = true, startsAt = parts[#parts] })
+  parts.add(saved.zone, "place", "the place of a saved session", "saved place")
+  parts.add(saved.zone.front, "placeSign", "the sign before this place", "saved place")
+  parts.add(saved.zone.behind, "placeSign", "the sign behind this place", "saved place")
+  for _, name in ipairs({ "day", "length", "character", "word" }) do
+    parts.add(saved.facts[name], "savedFact", "the facts of a saved session", "saved facts")
+  end
+  parts.add(saved.facts.sign, "yellowSign", "the yellow sign of a saved session", "saved facts")
+  parts.add(saved.sentence, "note", "what stands in place of the bar", nil, { isCentered = true })
+  parts.add(saved.current, "current", '"Current session"')
+  parts.add(saved.state, "state", "what the present session does")
+  parts.add(saved.back, "history", "Back", "buttons")
+  return saved
+end
+
 -- plain: the same game without the two notes about another dungeon
 local function playTracker(game, plain, language)
   local window = game.tracker
@@ -684,11 +706,106 @@ local function playTracker(game, plain, language)
       end
     end
   end
+  addSavedParts(game, parts)
   spacing.expectAllKnown(game, window, parts)
   game.playSession()
   game.switchTSM(false)
   case.hasTSM = nil
   game.hasPlayed = true
+end
+
+-- seconds: 1 hour if left out. zones: of the entry, as standIns.spendIn takes them
+local function newEntry(copper, character, isIncomplete, seconds, ...)
+  return standIns.spendIn({
+    startedAt = 1797854400, character = character, seconds = seconds or 3600, copper = copper,
+    isIncomplete = isIncomplete or false,
+  }, ...)
+end
+
+-- The tracker with saved sessions, while the present one runs, is paused, or is none: number with "per hour", place,
+-- facts and the lower left, with and without an auction value, the longest place and name, and one of which only the
+-- total is known. Whatever it shows, the window has the size that it has without a saved session, apart from amounts
+-- above 88,888 gold.
+local function playSavedSessions(game, language)
+  local window = game.tracker
+  local parts = spacing.describeTracker(game, window)
+  local saved = addSavedParts(game, parts)
+  spacing.expectAllKnown(game, window, parts)
+
+  local OPEN, DUNGEON = { language.zones[1], 3600 }, { language.zones[2], 3600, "party" }
+  local PLUS, VISIT = { language.zones[3], 2400 }, { "Molten Core", 1200, "raid" }
+  local LONG = { language.zones[2] .. ", " .. language.zones[1], 3600, "party" } -- longer than any of the game
+  local sums = {}
+  for index, quality in ipairs({ 0, 1, 2, 3, 4, 5 }) do sums["item:" .. index] = quality .. " 100 0 1" end
+  local entries = {}
+  local function add(what, entry, fields)
+    for key, value in pairs(fields or {}) do entry[key] = value end
+    table.insert(entries, { what = what, entry = entry })
+  end
+  for index, amount in ipairs(AMOUNTS) do
+    local zones = index % 2 == 0 and { DUNGEON } or { PLUS, VISIT }
+    add(AMOUNTS_IN_WORDS[index], newEntry(amount, "Al", index % 2 == 0, nil, unpack(zones)),
+      { coins = amount, raritySums = {}, secondMore = AMOUNTS[#AMOUNTS + 1 - index] - amount })
+  end
+  add("items of all rarities", newEntry(1100, "Thornwick", true, 100 * 3600 - 1, DUNGEON),
+    { coins = 500, itemSums = sums, secondMore = 4321 })
+  add("without an auction value", newEntry(gold(99, 99, 99), "Thornwick", false, nil, DUNGEON), { coins = 5 })
+  add("with a short place", newEntry(gold(8, 8, 8), "Al", false, 60, { "Ur", 60, "party" }),
+    { coins = 80808, secondMore = gold(12, 34, 56) })
+  add("with a sign behind a short place", newEntry(gold(8, 8, 8), "Al", false, nil, { "Ur", 2400 }, VISIT),
+    { coins = 80808, secondMore = gold(8888, 88, 88) })
+  add("the longest place and name", newEntry(gold(12345, 67), "Wolfmandwarf", true, 99 * 3600 - 60, LONG),
+    { coins = gold(12345, 67), secondMore = 0 })
+  add("only its total", newEntry(gold(88888, 88, 88), "Grimhollow", true, nil, OPEN), { secondMore = 5 })
+  add("nothing that a vendor buys", newEntry(0, "Al", false, nil, PLUS, VISIT), { coins = 0, secondMore = 300 })
+
+  -- Number, place and facts stand in the middle of the window, and none of them is wider than the content.
+  local function expectInside(object, what)
+    local left, right = object:GetLeft() * object:GetEffectiveScale(), object:GetRight() * object:GetEffectiveScale()
+    local from, to = window.content:GetLeft(), window.content:GetRight()
+    expectNear("the middle of " .. what, left + right, from + to)
+    assert(left >= from - 0.01 and right <= to + 0.01, what .. " is wider than the window, " .. spacing.getCaseName())
+  end
+
+  for _, hasTSM in ipairs({ false, true }) do
+    case.hasTSM = hasTSM or nil
+    game.switchTSM(hasTSM)
+    for what, session in pairs({
+      ["running"] = newSession(3600 * 99, true, { coins = 500 }), ["paused"] = newSession(3600 * 999, false),
+      ["none"] = false,
+    }) do
+      if session then
+        game.playSession(session)
+      else
+        game.playSession(newSession(30))
+        game.press(window.resetButton)
+      end
+      local width, height = window.width, window.height
+      for _, one in ipairs(entries) do
+        local entry = one.entry
+        game.clickSaved(entry)
+        game.settle()
+        case.what = ("a saved session, %s, the present one is %s%s"):format(one.what, what,
+          hasTSM and ", with TSM" or "")
+        measure(game, window, parts, "the gold tracker with a saved session")
+        assert(saved.frame:IsVisible() and window.height == height, "another height, " .. spacing.getCaseName())
+        local isLarge = entry.copper > AMOUNTS[4] or hasTSM and entry.copper + (entry.secondMore or 0) > AMOUNTS[4]
+        assert(window.width == width or isLarge and window.width > width, ("%g wide instead of %g, %s"):format(
+          window.width, width, spacing.getCaseName()))
+        expectInside(saved.number.parent, "the number")
+        expectInside(saved.zone.parent, "the place")
+        expectInside(saved.facts, "the facts")
+        local hasBar = window.barBox:IsVisible()
+        assert(hasBar == (entry.coins ~= nil) and hasBar ~= saved.sentence:IsVisible(),
+          "bar or sentence, " .. spacing.getCaseName())
+      end
+      game.clickSaved(entries[#entries].entry)
+      assert(not saved.frame:IsVisible() and window.width == width and window.height == height, "another size after it")
+    end
+  end
+  game.playSession()
+  game.switchTSM(false)
+  case.hasTSM = nil
 end
 
 -- The list at each piece of the bar: all rarities and what has none, each amount in each column beside short and long
@@ -780,14 +897,6 @@ local function playLongHours(game, times, other, most)
   end
   for _, of in ipairs({ game, other }) do of.switchTSM(false) end
   return widest
-end
-
--- seconds: 1 hour if left out. zones: of the entry, as standIns.spendIn takes them
-local function newEntry(copper, character, isIncomplete, seconds, ...)
-  return standIns.spendIn({
-    startedAt = 1797854400, character = character, seconds = seconds or 3600, copper = copper,
-    isIncomplete = isIncomplete or false,
-  }, ...)
 end
 
 local function playHistory(game, language)
@@ -1014,6 +1123,7 @@ for _, language in ipairs(spacing.LANGUAGES) do
       playTracker(game, plain, language)
       playLongHours(game, LONGEST_TIMES, other, 0)
       playPieceLists(game)
+      playSavedSessions(game, language)
       playHistory(game, language)
       playLoot(game, language)
     end

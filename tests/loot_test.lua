@@ -1,9 +1,9 @@
 -- Run from the repo root: luajit tests/loot_test.lua
 -- Loads the files of GoldStacks.toc with stand-ins for the bags and the game's functions, loots coins and items in
--- whole sessions, opens the list of loot from the tracker and from the history, points, scrolls, drags, changes the
--- settings, logs in and out, and looks at what the window "Session Loot" shows, how large it is, where it
--- stands, what moves in it while the player reads, and how much work it does. The stand-ins stop the test at any global
--- name they do not have.
+-- whole sessions, opens the list of loot with the button of the tracker, also for saved sessions that a click in the
+-- history has brought there, points, scrolls, drags, changes the settings, logs in and out, and looks at what the
+-- window "Session Loot" shows, how large it is, where it stands, what moves in it while the player reads, and how much
+-- work it does. The stand-ins stop the test at any global name they do not have.
 -- The rules of a line are in tests/gold_session_test.lua, the way from a message to the amounts in
 -- tests/tracker_test.lua, and the distances with real letters in tests/window_spacing_test.lua.
 
@@ -395,10 +395,16 @@ local function newGame(options)
   function game.clickNew() click(newButton) end
   -- A saved session in the gold history. place: in the saved list. Call openHistory before.
   function game.scrollToSaved(place) history.list:ScrollToElementData(game.entry(place)) end
-  function game.openSaved(place) -- a click on its row
+  function game.clickSaved(place) -- a click on its row, which shows it in the tracker or leads back from there
     game.scrollToSaved(place)
     game.point(game.entry(place))
     game.click()
+  end
+  -- What the player does to read its loot: the tracker has to show it, and there is the button. An open list goes along
+  -- by itself.
+  function game.openSaved(place)
+    if not ns.isSavedShown(game.entry(place)) then game.clickSaved(place) end
+    if not ns.isLootOpen(game.entry(place)) then game.clickList() end
   end
   function game.askToDeleteSaved(place) -- a click on its X
     game.scrollToSaved(place)
@@ -720,15 +726,19 @@ local function newGame(options)
     return false
   end
 
-  -- The tracker: number, the line "Auction", Coins, Items, Total, the note, then "pale" if they are
+  -- The tracker: number, the line "Auction", Coins, Items, Total, the note, then "pale" if they are. With a saved
+  -- session the character stands in place of the note.
+  local ofSaved = standIns.findSaved(created, tracker)
   function game.readTracker()
-    local parts = { standIns.readWords(tracker) or tracker.number.text, readSecondLine(tracker) }
+    local isSaved = ofSaved.frame:IsVisible()
+    local number = isSaved and ofSaved.number.text .. " per hour" or standIns.readWords(tracker) or tracker.number.text
+    local parts = { number, readSecondLine(tracker) }
     for _, object in ipairs(created) do
       if rawget(object, "columns") and object.parent == tracker.body and object:IsShown() then
         table.insert(parts, object.gold.text .. object.silver.text .. object.copper.text)
       end
     end
-    table.insert(parts, tracker.note.text)
+    table.insert(parts, isSaved and ofSaved.facts.character.text or tracker.note.text)
     return table.concat(parts, " | ")
   end
   local function isMark(object) -- one of the lines and dots of the picture on the list button
@@ -1388,8 +1398,9 @@ do
   expectEqual("the history stays", game.place(game.GoldStacksHistory), history)
   -- "Dragged": it opens there again, whatever it is opened from
   game.drag(game.GoldStacksLoot, 700, 40)
-  game.openSaved(1)
-  expectEqual("closed with a second click on the row", game.isOpen(), false)
+  game.clickList()
+  expectEqual("closed with a second click on the button", game.isOpen(), false)
+  game.press("Back")
   game.clickList()
   expectEqual("where it was left", game.place(), "700 to 1103, 40 to 432")
   game.set("scale", 2) -- 48 + 567 wide, for which there is room
@@ -1422,10 +1433,10 @@ for _, keepsPlacedMark in ipairs({ false, true }) do
   expectEqual("nothing counts as moved" .. at, game.hasMovedWindow(), false)
   expectEqual("the last one is raised" .. at, game.raised, game.GoldStacksLoot)
 
-  game.clickList() -- now it comes from the tracker, and stands beyond the history, which is open
+  game.press("Back") -- other loot in it, and the history is still open
   game.drag(game.GoldStacksLoot, 900, 300)
   game.resetPlaces()
-  expectEqual("opened from the tracker" .. at, game.place(), "588 to 991, 257 to 649")
+  expectEqual("beyond the history with other loot" .. at, game.place(), "588 to 991, 257 to 649")
   game.openHistory()
   game.resetPlaces()
   expectEqual("the history is closed" .. at, game.place(), "276 to 679, 257 to 649")
@@ -1522,7 +1533,7 @@ for _, hasTSM in ipairs({ false, true }) do
   expectState("reset that saves" .. at, game, sums("6s", "8s 70c") .. "Westfall | 12/21/26 10 Min Anna", "", "", rows)
   expectEqual("the button after a reset that saves" .. at, game.button(), PRESSED_IN)
   expectEqual("the session that is shown" .. at, game.isLootOpen(1), true)
-  expectEqual("its row in the open history" .. at, game.litSaved(), "Westfall")
+  expectEqual("its row in the open history" .. at, game.litSaved(), "")
   -- While it shows a saved session, Start, Pause and Reset change nothing in it.
   -- Only the button belongs to the new one.
   game.takeWork()
@@ -1537,7 +1548,7 @@ for _, hasTSM in ipairs({ false, true }) do
     sums("6s", "8s 70c") .. "Westfall | 12/21/26 10 Min Anna", "", "", rows)
   expectEqual("no line of it was drawn" .. at, (game.takeWork()), 0)
 
-  -- From one to the other with the button and with rows of the history
+  -- From one to the other with the button, with rows of the history and with "Back"
   game.press("Start")
   game.lootCoins(500)
   game.takeSounds()
@@ -1546,10 +1557,53 @@ for _, hasTSM in ipairs({ false, true }) do
   expectEqual("the button of the running one" .. at, game.button(), "Down, gold, moved by 1, framed")
   expectEqual("no saved one is shown" .. at, game.isLootOpen(1), false)
   expectEqual("no row is lit" .. at, game.litSaved(), "")
-  game.openSaved(1)
-  expectEqual("back to the saved one" .. at, game.rows(), rows)
-  expectEqual("the button beside a saved one" .. at, game.button(), "Up, gold, moved by 0")
-  expectEqual("the sounds of changing" .. at, game.takeSounds(), "on on")
+  game.clickSaved(1)
+  game.pointAway()
+  expectEqual("along to the saved one" .. at, game.rows(), rows)
+  expectEqual("the button with the saved one" .. at, game.button(), PRESSED_IN)
+  expectEqual("the row of the saved one" .. at, game.litSaved(), "Westfall")
+  game.lootCoins(600)
+  expectEqual("loot of the running one meanwhile" .. at, game.rows() .. game.new(), rows)
+  game.press("Back")
+  expectEqual("and back" .. at, game.rows(), hasTSM and "12:10:40 Coins | 6s | 6s\n12:10:40 Coins | 5s | 5s"
+    or "12:10:40 Coins | 6s\n12:10:40 Coins | 5s")
+  expectEqual("nothing of it waits or lights up" .. at, game.new() .. game.flashes(), "")
+  expectEqual("the button with the running one again" .. at, game.button(), PRESSED_IN)
+  expectEqual("no row is lit after that" .. at, game.litSaved(), "")
+  expectEqual("the sounds of changing" .. at, game.takeSounds(), "on on off")
+end
+
+-- A click in the history does not open a list that is closed, and the button in the tracker opens the loot of what that
+-- shows. The list stays where it is, whichever session comes into it.
+for _, hasTSM in ipairs({ false, true }) do
+  local at = hasTSM and " with TSM" or ""
+  local game = openHistoryWith({
+    newEntry({ lines = { HOUR_AGO .. " 1000" }, secondMore = 0 }), newEntry({ copper = 700, seconds = 3600,
+      zone = "Felwood", lines = { HOUR_AGO .. " 700" }, secondMore = 0 }),
+  }, { hasTSM = hasTSM })
+  game.press("Start")
+  game.lootCoins(300)
+  game.takeSounds()
+  for _, place in ipairs({ 1, 2, 2 }) do
+    game.clickSaved(place)
+    expectEqual("the closed list after a click" .. at, tostring(game.isOpen()) .. game.button(), "false" .. AT_REST)
+  end
+  expectEqual("the sounds of three clicks" .. at, game.takeSounds(), "on on off")
+  game.clickSaved(1)
+  game.clickList()
+  expectEqual("its loot" .. at, game.rows(), "11:00:00 Coins | 10s" .. (hasTSM and " | 10s" or ""))
+  expectEqual("its button" .. at, game.button(), PRESSED_IN)
+  game.clickList()
+  expectEqual("the second click on the button" .. at, tostring(game.isOpen()) .. game.button(), "false" .. AT_REST)
+  game.clickList()
+  game.drag(game.GoldStacksLoot, 700, 40)
+  local place = game.place(game.GoldStacksLoot)
+  for _, case in ipairs({ { 2, "7s" }, { 1, "10s" }, { 1, "3s" }, { 2, "7s" } }) do
+    game.clickSaved(case[1])
+    expectEqual("the loot that comes with a click" .. at, game.row(1):match("Coins | (%w+)"), case[2])
+    expectEqual("the button goes along" .. at, game.button(), PRESSED_IN)
+    expectEqual("the list stays where it is" .. at, game.place(game.GoldStacksLoot), place)
+  end
 end
 
 -- "Start" while the window is closed, and Reset: nothing opens by itself.
@@ -1585,14 +1639,16 @@ for _, hasTSM in ipairs({ false, true }) do
   game.clickList()
   expectState("opened after a reset" .. at, game, SAVED_TOP, "", "")
   expectEqual("the button of the saved session" .. at, game.button(), PRESSED_IN)
-  expectEqual("its row in the history" .. at, game.litSaved(), "Westfall")
-  game.openSaved(1) -- a click on that row closes the same window
-  expectEqual("closed by its row" .. at, tostring(game.isOpen()) .. ", " .. game.button(), "false, " .. AT_REST)
-  game.openSaved(1)
-  expectEqual("opened by its row" .. at, game.top() .. ", " .. game.button(), SAVED_TOP .. ", " .. PRESSED_IN)
+  expectEqual("its row in the history" .. at, game.litSaved(), "")
+  for _, lit in ipairs({ "Westfall", "" }) do -- a click on its row and "Back" lead to the same loot
+    if lit ~= "" then game.clickSaved(1) else game.press("Back") end
+    game.pointAway()
+    expectEqual("its loot stays" .. at, game.top() .. ", " .. game.button(), SAVED_TOP .. ", " .. PRESSED_IN)
+    expectEqual("its row" .. at, game.litSaved(), lit)
+  end
   game.clickList()
   expectEqual("closed by the button" .. at, tostring(game.isOpen()) .. ", " .. game.button(), "false, " .. AT_REST)
-  expectEqual("the sounds of all that" .. at, game.takeSounds(), "on quit on quit")
+  expectEqual("the sounds of all that" .. at, game.takeSounds(), "on on off quit")
 
   -- Start: the window stays as it is, the button belongs to the new session.
   game.clickList()
@@ -1602,13 +1658,28 @@ for _, hasTSM in ipairs({ false, true }) do
   expectEqual("the list after Start" .. at, game.top() .. "\n" .. game.rows(), SAVED_TOP .. "\n" .. rows)
   expectEqual("no line was drawn with Start" .. at, (game.takeWork()), 0)
   expectEqual("the button after Start" .. at, game.button(), AT_REST)
-  expectEqual("the row after Start" .. at, game.litSaved(), "Westfall")
+  expectEqual("the row after Start" .. at, game.litSaved(), "")
   game.clickList()
   expectEqual("the new session with a click" .. at, game.sentence() .. " " .. game.button(),
     NOTHING_YET .. " " .. PRESSED_IN)
 
+  -- After another saved session, whose loot is open, the tracker shows that after Reset again.
+  game = play()
+  game.clickList()
+  game.press("Start")
+  game.lootCoins(900)
+  game.pass(60)
+  game.press("Reset")
+  game.openSaved(2)
+  expectEqual("the one before" .. at, game.top(), SAVED_TOP)
+  game.press("Back")
+  expectEqual("back to the one that was just saved" .. at, game.top():match("^%S+") .. ", " .. game.button(),
+    "9s, " .. PRESSED_IN)
+
   -- Another saved session is open at Reset: it stays, and the button leads to the new one.
-  game.openSaved(1)
+  game = play()
+  game.clickList()
+  game.press("Start")
   game.lootCoins(50)
   game.pass(60)
   game.press("Reset")
@@ -1856,8 +1927,9 @@ do
     end
     game.openSaved(1)
     look()
+    game.press("Back")
+    table.insert(lines, game.top() .. game.readTracker())
     game.press("Start")
-    game.clickList()
     playSome(game)
     look()
     expectEqual("the switch that was never touched", game.isTSMOn(), false)
@@ -2660,12 +2732,14 @@ end
 -- TSM gets its prices while the player reads: the second column waits as well. Nobody has clicked. A saved session too
 for _, isSaved in ipairs({ false, true }) do
   local at = isSaved and ", a saved session" or ""
-  local lines = {}
-  for index = 1, 15 do lines[index] = HOUR_AGO + index .. " " .. index end
-  local game = openHistoryWith({ newEntry({ lines = lines, secondMore = 0 }) }, { hasTSM = "without prices" })
-  game.press("Start")
+  local game = open({ hasTSM = "without prices" })
   for index = 1, 15 do game.lootCoins(index) end
-  if isSaved then game.openSaved(1) else game.clickList() end
+  if isSaved then
+    game.pass(60)
+    game.press("Reset")
+    game.entry(1).secondMore = 0
+    game.press("Start")
+  end
   game.scroll(3)
   game.point(2)
   local before = game.lines()
@@ -2681,7 +2755,7 @@ for _, isSaved in ipairs({ false, true }) do
   game.pointAway()
   game.nextTimers()
   expectEqual("the second column" .. at, game.heads() .. "\n" .. game.row(1), "Vendor | Auction\n"
-    .. (isSaved and "11:00:15 Coins | 15c | 15c" or "12:00:10 Coins | 16c | 16c"))
+    .. (isSaved and "12:00:00 Coins | 15c | 15c" or "12:00:10 Coins | 16c | 16c"))
   expectEqual("what lights up with it" .. at, game.flashes(), isSaved and "" or "1")
   game.takeWork()
   game.lootCoins(17)
@@ -2843,20 +2917,24 @@ end
 for name, case in pairs({
   -- startedAt: of the session that is saved. lost: the place of the entry that then has no list
   ["the 21st session"] = { place = 1, lost = 21 },
-  ["started long ago"] = { startedAt = HOUR_AGO - DAY, place = 21, lost = 20 },
+  ["started long ago"] = { startedAt = HOUR_AGO - 2 * DAY, place = 21, lost = 20 },
 }) do
-  local game = openHistoryWith(twentyLists())
+  local game = openHistoryWith(twentyLists(19))
+  game.press("Start")
+  game.session().startedAt = HOUR_AGO - DAY -- the 20th, whose loot stays in the window
+  game.lootCoins(1020)
+  game.pass(60)
+  game.press("Reset")
+  game.clickList()
   game.press("Start")
   game.session().startedAt = case.startedAt or NOON
   game.lootCoins(700)
-  local lost = case.lost - (case.startedAt and 0 or 1) -- its place before
-  game.openSaved(lost)
-  expectEqual("its list before " .. name, game.countRows(), 1)
+  expectEqual("its list before " .. name, game.rows(), "12:00:00 Coins | 10s 20c")
   game.pass(60)
   game.press("Reset")
   expectEqual("lists after " .. name, countLists(game), 20)
   -- The window draws anew too if the session that it shows has just lost its list.
-  expectState("it is shown, " .. name, game, ("10s %dc | Duskwood | 12/21/26 30 Min Berta"):format(lost), DROPPED, "")
+  expectState("it is shown, " .. name, game, "10s 20c | Westfall | 12/20/26 1 Min Anna", DROPPED, "")
   expectEqual("it is still the one, " .. name, game.isLootOpen(case.lost), true)
   game.askToDeleteSaved(case.lost)
   expectEqual("the question about it, " .. name, game.box.text:match("^[^\n]+"), "Delete this session?")
@@ -2864,7 +2942,7 @@ for name, case in pairs({
   expectEqual("the question about the new one, " .. name, game.box.text:match("^[^\n]+"),
     "Delete this session and its loot list?")
   game.openSaved(case.place)
-  expectEqual("the new one has its list, " .. name, game.rows(), "12:00:00 Coins | 7s")
+  expectEqual("the new one has its list, " .. name, game.rows(), "12:01:00 Coins | 7s")
 end
 do -- One with nothing but loot that no vendor buys counts for the 20 like any other.
   local game = openHistoryWith(twentyLists())
@@ -3056,17 +3134,20 @@ for name, read in pairs({
   end
 end
 do
-  local game = openInStratholme(nil, 2)
+  local game = openInStratholme()
+  game.lootCoins(800)
+  game.pass(600)
+  game.press("Reset")
+  game.press("Start")
   game.lootCoins(700)
   game.pass(600)
   game.press("Pause")
-  game.openSaved(2)
   local rows, top = game.rows(), game.top()
   game.enter("Scholomance")
   game.press("Start")
-  expectEqual("Start in another dungeon, how many are saved", #game.history(), 3)
+  expectEqual("Start in another dungeon, how many are saved", #game.history(), 2)
   expectEqual("Start in another dungeon, a saved session", game.rows() .. game.top(), rows .. top)
-  expectEqual("Start in another dungeon, it is still the one", game.isLootOpen(3), true)
+  expectEqual("Start in another dungeon, it is still the one", game.isLootOpen(2), true)
 end
 
 -- "Reading a saved session in another dungeon", here the one that loses its list there, with a note below its lines.
@@ -3096,6 +3177,7 @@ for _, isReading in ipairs({ false, true }) do
     expectEqual("rows drawn of a saved session" .. at, (game.takeWork()), 0)
     expectEqual("it is still the one" .. at, game.isLootOpen(21), true)
     if isReading then game.pointAway() end
+    expectEqual("the tracker still shows it" .. at, game.readTracker(), "20s 40c per hour |  |  |  | 10s20c | Berta")
     game.closeWithX()
     game.openSaved(21)
     expectEqual("its next opening" .. at, game.sentence(), DROPPED)
@@ -3123,6 +3205,29 @@ do
   expectNoSession("the list after that", game)
 end
 
+-- The list shows a saved session that the tracker does not show, because Start was pressed after its Reset. It closes
+-- without a sound if that one is deleted, and stays if another one is.
+do
+  local game = openHistoryWith(twentyLists(1))
+  game.press("Start")
+  game.lootCoins(300)
+  game.pass(60)
+  game.press("Reset")
+  game.clickList()
+  game.press("Start")
+  game.lootCoins(400)
+  game.takeSounds()
+  local rows, tracker = game.rows(), game.readTracker()
+  for _, case in ipairs({ { 2, true }, { 1, false } }) do
+    game.askToDeleteSaved(case[1])
+    game.box.press("Delete")
+    expectEqual("the list after session " .. case[1] .. " is deleted", game.isOpen(), case[2])
+    if case[2] then expectEqual("its lines", game.rows(), rows) end
+    expectEqual("the tracker after that", game.readTracker() .. " " .. game.button(), tracker .. " " .. AT_REST)
+    expectEqual("no sound of that", game.takeSounds(), "")
+  end
+end
+
 -- The session that Reset has just saved is deleted with its loot in the window: that closes without a sound, the button
 -- comes out, and a click on it says that there is no session. Also if something raises an error meanwhile: the session
 -- is gone for good, the other one of the two lets go all the same, and the error is handed on once.
@@ -3135,7 +3240,8 @@ for _, broken in ipairs({ false, "closeLoot", "clearRow" }) do
     game.lootCoins(300)
     game.pass(60)
     game.press("Reset")
-    if isListOpen then game.openSaved(1) end
+    game.drag(game.GoldStacksHistory, 16, 100) -- a tracker that cannot be drawn stands in the middle of the screen
+    if isListOpen then game.clickList() end
     expectEqual("before the deletion" .. at, #game.history() .. ", " .. game.button(),
       "2, " .. (isListOpen and PRESSED_IN or AT_REST))
     game.takeSounds()
@@ -3170,17 +3276,18 @@ end
 -- The whole history is deleted with the list open. It closes without a sound if it shows one of these sessions, also
 -- while the names of its items are still loading. The tracker lets go of the session that Reset has just saved.
 for _, form in ipairs({ "large", "small", "closed" }) do
-  for _, shown in ipairs({ 1, 2 }) do -- the one that Reset has just saved, or an old one
+  for _, shown in ipairs({ 1, 2 }) do -- the one that Reset has just saved, or the one before
     local at = (", the tracker %s, the list of session %d"):format(form, shown)
-    local old = newEntry({ lines = { lineOf(HOUR_AGO, 1000, "-", 1, SWORD) } })
-    local game = openHistoryWith({ old }, { unloaded = { SWORD, SILK } })
+    local game = openHistoryWith({}, { unloaded = { SWORD, SILK } })
     local tracker = game.GoldStacksTracker
-    game.press("Start")
-    game.lootCoins(300)
-    game.loot(SILK)
-    game.pass(60)
-    game.press("Reset")
-    game.openSaved(shown)
+    for place, id in ipairs({ [1] = SWORD, [2] = SILK }) do
+      game.press("Start")
+      game.lootCoins(300)
+      game.loot(id)
+      game.pass(60)
+      game.press("Reset")
+      if place + shown == 3 then game.clickList() end
+    end
     expectEqual("the names are loading" .. at, game.rows():find("Loading...", 1, true) ~= nil, true)
     expectEqual("the list listens to them" .. at, game.listensToItems(), true)
     if form == "small" then standIns.clickArrow(tracker, "Minimize") elseif form == "closed" then game.type("") end
@@ -3312,7 +3419,7 @@ do -- What is saved while the game asks stays with its list, also if that is the
   game.pass(60)
   game.askToClear()
   game.press("Reset")
-  game.openSaved(1)
+  game.clickList()
   local new, fields = game.entry(1), standIns.describe(game.entry(1))
   game.clearBox.press("Delete")
   expectEqual("the one that stays", #game.history() == 1 and game.entry(1), new)
@@ -3323,17 +3430,19 @@ do -- What is saved while the game asks stays with its list, also if that is the
 end
 
 -- Many short sessions at random: loot with prices that come late or only after Reset, pauses, doors of dungeons, Reset,
--- deletions of the newest, of other and of all sessions, the list from the button and from the history, both forms, and
--- the switch for the second value. Without a session the tracker has the amounts of the last one that Reset has saved,
--- to the copper as its entry has them, or none at all. The list button is pressed in only while the list shows that
--- one. The question about all sessions stays open while others are saved: those it has counted go, and no other, and
--- none of them is there again after a login.
+-- deletions of the newest, of other and of all sessions, clicks on saved ones, the list from the button, both forms,
+-- and the switch for the second value. Without a session the tracker has the amounts of the last one that Reset has
+-- saved, to the copper as its entry has them, or none at all. After a click on a saved one it has that one, and that
+-- stays the same until the way back, whatever happens to the present one. The list button is pressed in only while the
+-- list shows the same session as the tracker, and an open list always shows the saved one that the tracker does. The
+-- question about all sessions stays open while others are saved: those it has counted go, and no other, and none of
+-- them is there again after a login.
 do
   local random = newRandom(20270102)
   local UNKNOWN = { SILK, SWORD, DUST, EAR, SKULL }
   local DUNGEONS = { "Stratholme", "Scholomance", "Blackrock Depths" }
   local counts = { saved = 0, lost = 0, late = 0, deleted = 0, others = 0, doors = 0, clicks = 0, cleared = 0,
-    kept = 0, cancelled = 0 }
+    kept = 0, cancelled = 0, seen = 0, left = 0, seenDeleted = 0 }
   for evening = 1, 112 do
     local hasTSM = evening % 2 == 0
     local game = openHistoryWith(twentyLists(14), { hasTSM = hasTSM, unloaded = { unpack(UNKNOWN) },
@@ -3348,17 +3457,49 @@ do
     -- before: that entry in words, which nothing may change
     local told, entry, coins, items, before = "No session / Start one to count your gold."
     local counted -- the sessions that the open question about all of them has counted, nil while it is closed
+    -- The saved session that the tracker shows, nil for the present, with its coins and items, and it in words
+    local seen, seenCoins, seenItems, seenBefore
 
-    local function getPlace() -- of the entry in the history, nil if it is gone
+    local function getPlace(wanted) -- of the entry in the history, nil if it is gone
       for place, saved in ipairs(game.history()) do
-        if saved == entry then return place end
+        if saved == (wanted or entry) then return place end
       end
     end
     local function toRow(copper) return copper and (game.money(copper, true):gsub(" ", "")) or "--" end
+    local function toRate(copper, seconds)
+      local perHour = math.floor(copper * 3600 / seconds)
+      return game.money(perHour < 10000 and perHour or perHour - perHour % 100, true)
+    end
+    local function click(place) -- on its row
+      local saved = game.entry(place)
+      game.clickSaved(place)
+      seen = seen ~= saved and saved or nil
+      if not seen then return end
+      counts.seen = counts.seen + 1
+      -- The old ones of this test have one line, with coins.
+      seenCoins = saved.coins or saved.lines and saved.copper
+      seenItems = seenCoins and saved.copper - seenCoins
+      seenBefore = standIns.describe(saved)
+    end
+    local function goBack() -- because the buttons for the present are only there without a saved one
+      if not seen then return end
+      game.press("Back")
+      seen, counts.left = nil, counts.left + 1
+    end
     local function look(at)
       expectEqual(at .. ", whether the game asks", game.clearBox.isOpen, counted ~= nil)
       local place = entry and getPlace()
-      if game.session() then
+      if seen then
+        assert(getPlace(seen), at .. ": the tracker shows a session that is not in the history")
+        local second = game.isTSMOn() and hasTSM and seen.secondMore and seen.copper + seen.secondMore
+        expectEqual(at .. ", the saved session in the tracker", game.readTracker(), table.concat({
+          toRate(seen.copper, seen.seconds) .. " per hour", second and "Auction " .. toRate(second, seen.seconds) or "",
+          seenCoins and toRow(seenCoins) or "", seenItems and toRow(seenItems) or "", toRow(seen.copper),
+          game.isTSMOn() and hasTSM and (second and toRow(second) or "") or nil,
+        }, " | ") .. " | " .. seen.character)
+        if seen.lines then expectEqual(at .. ", its entry", standIns.describe(seen), seenBefore) end
+        assert(not game.isOpen() or game.isLootOpen(getPlace(seen)), at .. ": the list shows another session")
+      elseif game.session() then
         expectEqual(at .. ", nothing rests", game.getEndedEntry(), nil)
       else
         expectEqual(at .. ", whose amounts", game.getEndedEntry(), entry)
@@ -3384,7 +3525,7 @@ do
         assert(top:find("Running", 1, true) or top:find("Paused", 1, true) or top == NO_SESSION,
           at .. ": the list shows a session that is not in the history: " .. top)
       end
-      local belongsTo = not game.session() and place or nil
+      local belongsTo = seen and getPlace(seen) or not game.session() and place or nil
       expectEqual(at .. ", the button", game.button(),
         game.isOpen() and shownPlace == belongsTo and PRESSED_IN or AT_REST)
     end
@@ -3404,12 +3545,15 @@ do
       elseif action <= 10 then
         game.pass(random(300))
       elseif action == 11 and session then -- Pause, Resume, or Start, which ends a paused session in another dungeon
+        goBack()
         game.press(tracker.mainButton.text)
         counts.clicks = counts.clicks + #game.history() - savedCount
       elseif action <= 13 and not session then
+        goBack()
         game.press("Start")
         entry = nil
       elseif action == 12 and session then
+        goBack()
         local isShort = standIns.readWords(tracker) == "First minute"
         game.press("Reset")
         -- That was the same table up to the end, so it also has the price that came with the click.
@@ -3433,9 +3577,12 @@ do
       elseif action <= 18 and savedCount > 0 and (not counted or random(6) == 1) then -- or hardly a question would last
         local place = entry and random(3) == 1 and getPlace() or random(savedCount)
         local isItsOwn = entry ~= nil and game.entry(place) == entry
+        if seen and random(4) == 1 then place, isItsOwn = getPlace(seen), entry == seen end
+        local isSeen = seen ~= nil and game.entry(place) == seen
         game.askToDeleteSaved(place)
         counted = nil
         game.box.press("Delete")
+        if isSeen then seen, counts.seenDeleted = nil, counts.seenDeleted + 1 end
         expectEqual(at .. ", how many are left", #game.history(), savedCount - 1)
         if isItsOwn then
           told, entry, counts.deleted = "No session / Start one to count your gold.", nil, counts.deleted + 1
@@ -3443,7 +3590,7 @@ do
           counts.others = counts.others + 1
         end
       elseif action <= 20 then
-        if savedCount > 0 and random(2) == 1 then game.openSaved(random(savedCount)) else game.clickList() end
+        if savedCount > 0 and random(2) == 1 then click(random(savedCount)) else game.clickList() end
       elseif action == 21 then
         game.switchTSM(not game.isTSMOn())
       elseif action == 23 and savedCount > 0 and random(2) == 1 then
@@ -3470,11 +3617,13 @@ do
         expectEqual(at .. ", what they hold", standIns.describe(game.history()), fields)
         expectEqual(at .. ", the session", standIns.describe(game.session()), running)
         if entry and isCounted[entry] then told, entry = "No session / Start one to count your gold.", nil end
+        if seen and isCounted[seen] then seen = nil end
         if counts.cleared % 4 == 0 then -- the next login, of which this game knows nothing
           local relogged = newGame({ saved = { account = copy(game.account()) } })
           expectEqual(at .. ", after a login", standIns.describe(relogged.history()), fields)
         end
       else -- small and large again, or closed and opened
+        seen = nil
         standIns.clickArrow(tracker, "Minimize")
         if not game.session() then expectEqual(at .. ", small", standIns.readWords(tracker), told) end
         standIns.clickArrow(tracker, "Maximize")
@@ -3515,8 +3664,8 @@ do
   expectEqual("the width of a large value", width, WIDTH + (#"123,456g 78s 90c" - #"88g 88s 88c") * 7)
   game.openSaved(2)
   expectEqual("the width with another session", game.GoldStacksLoot.width, width)
-  game.openSaved(2)
-  game.openSaved(2)
+  game.clickList()
+  game.clickList()
   expectEqual("the width after opening it again", game.GoldStacksLoot.width, WIDTH)
   ITEMS[11] = nil
 end
@@ -3532,12 +3681,12 @@ for _, hasTSM in ipairs({ false, true }) do
       or lineOf(HOUR_AGO + index, copper, copper * 7, index % 7 + 1, SILK)
   end
   local game = openHistoryWith({ newEntry({ lines = lines, secondMore = 5 }) }, { hasTSM = hasTSM })
-  game.point(game.entry(1))
+  game.clickSaved(1)
   local objects = game.countObjects()
   game.takeWork()
   game.takeClientWork()
   local clock = os.clock()
-  game.click()
+  game.clickList()
   clock = os.clock() - clock
   local drawn, widths = game.takeWork()
   expectEqual("rows drawn for 1,000 lines" .. at, drawn, 10)

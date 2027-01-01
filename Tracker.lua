@@ -8,6 +8,9 @@
 -- value that comes of it in a line below the number and a row below Total. The button in front of Total opens the list
 -- of the loot, whose window is in LootWindow.lua. After a Reset that saved, the rows keep the amounts of that session
 -- in gray until the next Start.
+-- The tracker can also show a saved session from the history, with the parts of SavedSession.lua. Its field view.entry
+-- says so, and nothing else. The present session goes on meanwhile, and whatever draws something of it asks
+-- showsPresent first.
 -- In this order: the amounts, then the second value and the lines, then the sums of the items and rarities, then the
 -- drawing, then the window with the list. So an error in a line costs what stands behind it, and never an amount.
 
@@ -109,6 +112,7 @@ ns.explainAuction(lineArea, hangOnTracker, ns.AUCTION_OF_LOOT)
 
 local historyButton = ns.createSwitch(tracker, HISTORY)
 historyButton:SetPoint("BOTTOMRIGHT", tracker.content, "BOTTOMRIGHT", 0, 0)
+local view = ns.createSavedView(tracker, TITLE, historyButton)
 
 -- In the empty place of the icon in front of Total
 local listButton = CreateFrame("Button", nil, totalRow)
@@ -185,7 +189,7 @@ do -- so that the names in here are not in the way of the rest of the file
   listButton:SetScript("OnMouseUp", function() draw() end)
   listButton:SetScript("OnClick", function()
     rarityList.close()
-    ns.toggleLoot(tracker, ns.getEndedEntry()) -- from LootWindow.lua, which loads later
+    ns.toggleLoot(tracker, ns.getShownEntry()) -- from LootWindow.lua, which loads later
   end)
   ns.addTooltip(listButton, hangOnTracker, function()
     GameTooltip_SetTitle(GameTooltip, ns.LOOT_TITLE)
@@ -216,16 +220,33 @@ function ns.getGoldSession()
   return session, lineCount
 end
 
--- Returns the entry of the history whose amounts the rows show, because Reset has just saved it. Nil in a session,
+-- Returns the entry that Reset has just saved, whose amounts stand in the rows until the next Start. Nil in a session,
 -- after a login, and if that session was not saved or the player has deleted it.
 function ns.getEndedEntry()
   local ended = tracker.ended
   return not session and ended and ended.entry or nil
 end
 
--- Returns coins, items, Total and the second value of what the rows show, nil for each that is "--": of the session, or
--- of the one that Reset has just saved. Nothing without either.
-local function getAmounts()
+-- Returns the entry of the history whose amounts the rows show, nil for those of the session, or none at all. The list
+-- of loot goes by it.
+function ns.getShownEntry()
+  return view.entry or ns.getEndedEntry()
+end
+
+-- Whether the tracker shows this entry after a click in the history.
+function ns.isSavedShown(entry)
+  return view.entry == entry
+end
+
+-- Whether something of the present session may be drawn. Otherwise it is only counted, and the next opening or the way
+-- back from a saved session draws it.
+local function showsPresent()
+  return tracker:IsVisible() and not view.entry
+end
+
+-- Returns coins, items, Total and the second value of the present, nil for each that is "--": of the session, or of the
+-- one that Reset has just saved. Nothing without either.
+local function getPresentAmounts()
   local entry = ns.getEndedEntry()
   if not session and not entry then return end
   local from = session or tracker.ended
@@ -233,6 +254,15 @@ local function getAmounts()
   local second = ns.getSecondSum(session or entry)
   if reader.onlyCoins then return from.coins, nil, from.coins, (session or second) and from.coins end
   return from.coins, from.items, from.coins + from.items, second
+end
+
+-- The same for what the rows show, also for a saved session. There nil stands for what nobody knows.
+local function getAmounts()
+  local entry = view.entry
+  if not entry then return getPresentAmounts() end
+  local loot = view.loot or {}
+  local hasItems = not reader.onlyCoins or loot.items ~= 0
+  return loot.coins, hasItems and loot.items or nil, entry.copper, ns.getSecondSum(entry)
 end
 
 -- Returns the second value per hour, nil for "--".
@@ -245,13 +275,17 @@ end
 
 local goldRoom -- how wide the gold column is
 
--- Returns how wide the gold column has to be for the usual amount and for what the rows show now. Total has at least as
+-- Returns how wide the gold column has to be for the usual amount, for what the rows show now, and for the present,
+-- also while they show a saved session: the way there and back must not make the window narrower. Total has at least as
 -- many digits as Coins and Items.
 local function measureGold()
-  local _, _, total, second = getAmounts()
-  return ns.measureSums(totalRow.gold, ns.scale(sizes.ROW_TEXT), {
-    ns.goldText(USUAL_GOLD * COPPER_PER_GOLD), ns.goldText(total or 0), ns.goldText(showsSecond and second or 0),
-  })
+  local texts = { ns.goldText(USUAL_GOLD * COPPER_PER_GOLD) }
+  for _, getSums in ipairs({ getAmounts, getPresentAmounts }) do
+    local _, _, total, second = getSums()
+    table.insert(texts, ns.goldText(total or 0))
+    table.insert(texts, ns.goldText(showsSecond and second or 0))
+  end
+  return ns.measureSums(totalRow.gold, ns.scale(sizes.ROW_TEXT), texts)
 end
 
 -- Measures every text the window can show, whether shown or not, so that no state changes its size. Only a session of
@@ -285,6 +319,7 @@ local function layOut()
     ns.getRowWidth(coins.row, widths),
     mainButton:GetWidth() + sizes.GAP_BETWEEN_BUTTONS + resetButton:GetWidth()
       + sizes.GAP_BEFORE_HISTORY + historyButton:GetWidth(),
+    view.measure(),
     ns.measureWidest(note, notes),
     sizes.ICON_SIZE + sizes.GAP_BEFORE_NAME
       + ns.measureWidest(itemsNote, { SELL_PRICE, RETRIEVING_ITEM_INFO, ONLY_COINS })
@@ -350,8 +385,10 @@ local function getItemsNote(isLoading)
   return reader.onlyCoins and ONLY_COINS or isLoading and RETRIEVING_ITEM_INFO or nil
 end
 
--- Returns what bar and list show: the session, nil without one.
+-- Returns what bar and list show: the session, or what is known of a saved one. Nil without either, and if nobody knows
+-- what the saved one is made of.
 local function getLoot()
+  if view.entry then return view.loot end
   if session and reader.onlyCoins then -- a session from another language of the game can have items all the same
     return { coins = session.coins, items = 0, hasShare = session.hasShare }
   end
@@ -361,10 +398,31 @@ end
 -- isStill: true if nothing may glide. Without a session there is nothing in the bar.
 local function drawBar(isStill)
   local loot = getLoot()
-  bar.draw(loot and ns.getPieces(loot) or {}, session ~= nil and not session.runningSince, isStill)
+  local isPaused = not view.entry and session ~= nil and not session.runningSince
+  bar.draw(loot and ns.getPieces(loot) or {}, isPaused, isStill)
 end
 
-rarityList = ns.createRarityList(tracker, bar, function() return ns.readLoot(getLoot()), showsSecond end)
+rarityList = ns.createRarityList(tracker, bar, function()
+  local _, _, _, second = getAmounts()
+  return ns.readLoot(getLoot()), showsSecond and (not view.entry or second ~= nil)
+end)
+
+-- Writes the line under Items. text: what is missing in the items, nil for nothing. isResting: whether the row is gray
+local function drawItemsNote(text, isResting)
+  itemsNote:SetText(text or SELL_PRICE)
+  local color = (text or not isResting) and HIGHLIGHT_FONT_COLOR or GRAY_FONT_COLOR
+  itemsNote:SetTextColor(color.r, color.g, color.b)
+end
+
+-- Writes the sum into the line below the number. text: nil for no line
+-- Call it only once in a drawing, with what holds at its end, or strip and tooltip of the line would blink.
+local function drawSecondLine(text)
+  secondLine:SetShown(text ~= nil)
+  lineArea:SetShown(text ~= nil)
+  if text then
+    ns.fillSecondLine(secondLine, text)
+  end
+end
 
 -- Draws all that follows from the amounts at once, so that Total never lags behind. Goes by showsLoading.
 -- The bar glides to new amounts. Whoever wants it to stand still draws it once more afterwards.
@@ -395,30 +453,24 @@ local function drawAmounts(now)
 
   drawBar()
 
-  local itemsText = getItemsNote(showsLoading)
-  itemsNote:SetText(itemsText or SELL_PRICE)
-  local color = (session or itemsText) and HIGHLIGHT_FONT_COLOR or GRAY_FONT_COLOR
-  itemsNote:SetTextColor(color.r, color.g, color.b)
+  drawItemsNote(getItemsNote(showsLoading), not session)
   note:SetText(session and getNotes(now)[1] or "")
 
-  -- Each of the two only once in a drawing, with what holds at its end, or strip and tooltip of the line would blink.
-  local hasLine = showsSecond and perHour ~= nil
-  secondLine:SetShown(hasLine)
-  lineArea:SetShown(hasLine)
-  if hasLine then
-    local secondPerHour = getSecondPerHour(now)
-    ns.fillSecondLine(secondLine, secondPerHour and GetMoneyString(secondPerHour, true) or ns.NO_VALUE)
-  end
+  local secondPerHour = showsSecond and perHour and getSecondPerHour(now)
+  drawSecondLine(showsSecond and perHour and (secondPerHour and GetMoneyString(secondPerHour, true) or ns.NO_VALUE)
+    or nil)
   if showsSecond and total then
     ns.setAmount(secondRow, second)
   end
 end
 
--- Runs every second.
+-- Runs every second. While a saved session is shown, the clock is hidden, and only its text goes to the lower left.
 local function drawTime()
   local now = GetTime()
   local tens, isLoading = ns.drawClock(tracker, session, now, layOut), next(session.waiting) ~= nil
-  if tens ~= shownTens or isLoading ~= showsLoading then
+  if view.entry then
+    view.drawPresent(session, tracker.clock:GetText())
+  elseif tens ~= shownTens or isLoading ~= showsLoading then
     shownTens, showsLoading = tens, isLoading
     drawAmounts(now)
   end
@@ -432,10 +484,58 @@ local function isElsewhere(now)
   return ns.isSplitAt(session, now, name, kind), name, kind
 end
 
+-- Draws what the present session does while the tracker shows a saved one, and nothing else of it.
+local function drawMeanwhile()
+  ns.drawSession(tracker, session, drawTime) -- its clock goes on
+  tracker.light:Hide()
+  if session then
+    drawTime()
+  else
+    view.drawPresent()
+  end
+end
+
+-- Writes the amount into a row, or makes it gray and empty without one.
+local function drawSavedRow(row, copper)
+  ns.restRow(row, copper == nil)
+  if copper then
+    ns.setAmount(row, copper)
+  else
+    ns.clearRow(row)
+  end
+end
+
+local function drawSaved()
+  drawMeanwhile()
+  local entry, loot = view.entry, view.loot
+  tracker.barBox:SetShown(loot ~= nil)
+  drawBar(true)
+
+  local coinsAmount, itemsAmount, total, second = getAmounts()
+  drawSavedRow(coins.row, coinsAmount)
+  drawSavedRow(items.row, itemsAmount)
+  drawSavedRow(totalRow, total)
+  if showsSecond then
+    drawSavedRow(secondRow, second)
+  end
+  drawItemsNote(loot and not itemsAmount and ONLY_COINS or nil, not itemsAmount)
+  secondLine.sum:SetAlpha(1) -- an item of the present session may be loading
+  drawSecondLine(showsSecond and second and GetMoneyString(ns.getRate(second, entry.seconds), true) or nil)
+  view.draw(formatRate(entry))
+end
+
 -- Sets everything, so that nothing is left over from the state before, no motion either, and no open list at the bar.
 -- Only while the window is visible.
 local function draw()
   rarityList.close()
+  coins.flash:Stop()
+  items.flash:Stop()
+  view.swap()
+  if view.entry then
+    drawSaved()
+    return
+  end
+
   local now = GetTime()
   wasElsewhere = isElsewhere(now)
   savesFirst = wasElsewhere and not ns.whyNotSaved(session, now)
@@ -456,8 +556,6 @@ local function draw()
   end
 
   drawBar(true)
-  coins.flash:Stop()
-  items.flash:Stop()
 end
 
 -- The second value: what the same loot brings by the prices of the addon TradeSkillMaster, TSM for short
@@ -561,7 +659,7 @@ local function countWaiting()
   chooseEvents() -- before the prices are asked for, because one may arrive inside the call
   local hasGrown, changed = ns.countWaiting(session, getVendorPrice, getSecondPrice)
   chooseEvents()
-  if tracker:IsVisible() then
+  if showsPresent() then
     drawItems(hasGrown, changed)
   end
   ns.followLoot(changed)
@@ -595,7 +693,7 @@ end
 local function countCoins(copper, isShare)
   ns.addCoins(session, copper, isShare, GetServerTime())
   lineCount = lineCount + 1
-  if tracker:IsVisible() then
+  if showsPresent() then
     drawAmounts(GetTime())
     coins.flash:Restart()
   end
@@ -604,7 +702,7 @@ end
 
 local function markIncomplete()
   session.isIncomplete = true
-  if tracker:IsVisible() then
+  if showsPresent() then
     note:SetText(getNotes(GetTime())[1])
   end
 end
@@ -675,8 +773,10 @@ local function split(now, name, kind, isClick)
   if entry then
     ns.tellSplit(name, isClick)
   end
-  if tracker:IsVisible() then
+  if showsPresent() then
     draw()
+  elseif tracker:IsVisible() then -- the saved session stays, with its bar and with a list that is open there
+    drawMeanwhile()
   end
   completeEntry(entry, finished)
   ns.drawLoot(not isClick)
@@ -690,7 +790,7 @@ end
 local function followZone()
   if not session then return end
   if not session.runningSince then
-    if tracker:IsVisible() and isElsewhere(GetTime()) ~= wasElsewhere then
+    if showsPresent() and isElsewhere(GetTime()) ~= wasElsewhere then
       draw()
     end
     return
@@ -751,23 +851,6 @@ end
 resetButton:SetScript("OnClick", reset)
 tracker.smallResetButton:SetScript("OnClick", reset)
 
--- Lets go of the amounts of this entry if they stand in the tracker.
-local function forgetSaved(entry)
-  if ns.forgetEnd(tracker, entry) and tracker:IsVisible() then
-    draw()
-  end
-end
-
--- After the player has deleted this entry from the history. Its amounts go at once, and so does its list. Each on its
--- own, so that an error in one of them does not keep the other one there. The first error goes on to the caller.
-function ns.dropSaved(entry)
-  local isForgotten, message = pcall(forgetSaved, entry)
-  local isClosed, otherMessage = pcall(ns.closeLoot, entry) -- from LootWindow.lua
-  if not (isForgotten and isClosed) then
-    error(isForgotten and otherMessage or message, 0)
-  end
-end
-
 historyButton:SetScript("OnClick", function()
   rarityList.close()
   ns.toggleHistory(tracker) -- from History.lua, which loads after this file
@@ -816,17 +899,105 @@ end
 
 -- Opening, closing and changed settings
 
+local leftWithArrow -- the saved session that the tracker has shown until a click on its arrow, until the others know
+
 local function measureAndDraw()
   if tracker:IsVisible() then
+    if view.entry and tracker.state.isSmall then -- a saved one is only shown large, so this was the arrow
+      leftWithArrow = view.leave()
+    end
     showsSecond = ns.hasSecondValue()
     layOut()
     draw()
   end
 end
 
-ns.toggleTracker, measureInPlace = ns.connectWindow(tracker, measureAndDraw, writeDetails, hasDetails)
+local toggleWindow
+toggleWindow, measureInPlace = ns.connectWindow(tracker, measureAndDraw, writeDetails, hasDetails)
 tracker:HookScript("OnDragStart", rarityList.close) -- not before, because the window has just got its own handler
 CVarCallbackRegistry:RegisterCallback("colorblindMode", measureAndDraw, tracker)
+
+-- A saved session in the tracker: every way in and out. First what the tracker shows changes, then its window, and only
+-- then the list of loot and the history hear of it, so that an error in one of them leaves a tracker that is right.
+
+-- After the way back from this entry. A list of loot that shows it goes along, and its row is not lit any more.
+local function tellLeft(entry)
+  if ns.isLootOpen(entry) then -- this and the next two are from files that load later
+    ns.leadLoot(ns.getShownEntry())
+  end
+  ns.markShown()
+end
+
+local function goBack()
+  local entry = view.leave()
+  measureInPlace()
+  PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
+  tellLeft(entry)
+end
+view.backButton:SetScript("OnClick", goBack)
+
+-- After the arrow has changed its picture
+tracker.sizeButton.MinimizeButton:HookScript("OnClick", function()
+  local entry = leftWithArrow
+  leftWithArrow = nil
+  if entry then
+    tellLeft(entry)
+  end
+end)
+
+-- For the X, the command and the minimap. Whatever closes the window also leads back, so it opens with the present.
+function ns.toggleTracker()
+  local entry = view.leave()
+  toggleWindow()
+  if entry then
+    tellLeft(entry)
+  end
+end
+tracker.closeButton:SetScript("OnClick", ns.toggleTracker)
+
+-- For a click on a session in the history: shows it, or leads back if it is there already.
+function ns.toggleSaved(entry)
+  if view.entry == entry then
+    goBack()
+    return
+  end
+  if tracker:IsShown() then
+    PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+  else
+    toggleWindow() -- makes the same sound
+  end
+  view.show(entry)
+  measureInPlace() -- a small window grows
+  tracker:Raise()
+  ns.leadLoot(entry)
+  ns.markShown()
+end
+
+-- After the player has deleted this entry from the history: its amounts go at once, and if the tracker shows it, that
+-- goes back to the present. The list of loot goes along to the session, and without one it closes. Each on its own, so
+-- that an error in one of them does not keep the other one there. The first error goes on to the caller.
+function ns.dropSaved(entry)
+  local wasShown = view.entry == entry
+  local isForgotten, message = pcall(function()
+    local hadAmounts = ns.forgetEnd(tracker, entry)
+    if wasShown then
+      view.leave()
+      measureInPlace()
+    elseif hadAmounts and showsPresent() then
+      draw()
+    end
+  end)
+  local isClosed, otherMessage = pcall(function()
+    if wasShown and session and ns.isLootOpen(entry) then
+      ns.leadLoot()
+    else
+      ns.closeLoot(entry)
+    end
+  end)
+  if not (isForgotten and isClosed) then
+    error(isForgotten and otherMessage or message, 0)
+  end
+end
 
 -- For the line in the chat after a login, and for the button and the entry at the minimap. Never goes by what was drawn
 -- last, because a closed window draws nothing. Core.lua says what the fields hold.
@@ -925,7 +1096,7 @@ local function askRarities()
     if not next(waiting) then
       ns.awaitItems(tracker)
     end
-    if hasNew and tracker:IsVisible() then
+    if hasNew and showsPresent() then
       drawBar(not answers)
     end
   end
@@ -960,6 +1131,7 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
     if session then
       ns.closeSession(session, GetTime())
     end
+    view.leave() -- so that the form from before is saved
   elseif event == "GET_ITEM_INFO_RECEIVED" then
     local itemID, success = ...
     if success and isWaitingFor(itemID) then -- not for every item that another addon asks for

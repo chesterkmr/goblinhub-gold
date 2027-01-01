@@ -1,16 +1,19 @@
 -- What more the tests of the gold tracker need, added to the stand-ins of own_frames.lua and session_frames.lua: some
 -- words, the bar of the tracker while it glides, and for the list at a piece of it the time by tenths of a second, the
--- mouse with its wheel where one window lies over another, and a tooltip that hangs on that list.
+-- mouse with its wheel where one window lies over another, and a tooltip that hangs on that list. Also finds the parts
+-- of a saved session in the tracker.
 -- Not a test of its own.
 
 local standIns = ...
 
 -- Everything of the game that only the gold tracker needs, for the globals of a test: the words for a length of time,
--- two of the list of loot, for an item that no vendor buys and for one that is still loading, and the rarities.
+-- two of the list of loot, for an item that no vendor buys and for one that is still loading, that of the button which
+-- leads back from a saved session, and the rarities.
 function standIns.newGoldGlobals()
   local globals = {
     HOURS_ABBR = "%d |4Hr:Hr;", MINUTES_ABBR = "%d |4Min:Min;", TIME_UNIT_DELIMITER = " ",
     LESS_THAN_ONE_MINUTE = "< 1 minute", ITEM_UNSELLABLE = "No sell price", SEARCH_LOADING_TEXT = "Loading...",
+    BACK = "Back",
   }
   for index, name in ipairs({ "Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Artifact", "Heirloom",
     "WoW Token" }) do
@@ -231,6 +234,32 @@ function standIns.newTooltip(gold)
     __newindex = function(_, name) error("the addon sets GameTooltip." .. tostring(name), 2) end,
   })
   return globals, tooltip
+end
+
+-- The parts that the tracker has only while it shows a saved session from the history, all of them in the field frame:
+-- number and perHour behind it, zone, its place, facts, the line below the bar, sentence, what stands in place of the
+-- bar if only the total is known, current and state, the two lines at the lower left, and back, the button.
+-- created: from newFrames
+function standIns.findSaved(created, tracker)
+  local saved = {}
+  for _, object in ipairs(created) do
+    if object.text == "per hour" and object.parent.parent.parent == tracker.body then
+      saved.perHour, saved.frame = object, object.parent.parent
+    end
+  end
+  local TEXTS = {
+    GoldStacksFontHighlightSmall = "sentence", GoldStacksFontHighlight = "state", GoldStacksFontNormal = "current",
+  }
+  for _, object in ipairs(created) do
+    if object.parent == saved.frame then
+      if object.template == "UIPanelButtonTemplate" then saved.back = object end
+      if rawget(object, "day") then saved.facts = object elseif object.font then saved[TEXTS[object.font] ] = object end
+    elseif object.parent and rawget(object.parent, "parent") == saved.frame then
+      if object.font == "NumberFontNormalLarge" then saved.number = object end
+      if rawget(object, "front") then saved.zone = object end
+    end
+  end
+  return saved
 end
 
 -- The client's texts about loot, from GlobalStrings/<language>.lua in github.com/Ketho/BlizzardInterfaceResources,

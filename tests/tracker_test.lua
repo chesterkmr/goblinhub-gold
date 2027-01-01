@@ -13,9 +13,9 @@ local toc = standIns.readToc()
 
 local SCREEN_WIDTH, SCREEN_HEIGHT = 1600, 900
 local SIZE = "252 254" -- of the window. Like all sizes and texts here it is written out and never read from the addon.
--- At 200% the note of the first minute is the widest part, with the letters of this test: 33 of them, each 10 wide. In
--- the game it is the three buttons.
-local SIZE_AT_200 = 32 + 330 .. " 352"
+-- At 200% the widest part is what stands below a saved session, with the letters of this test: 18 of them, each 12
+-- wide, for "No session running", then 16, and 112 for a button with 7 letters. In the game it is a row.
+local SIZE_AT_200 = 32 + 344 .. " 352"
 local FIRST_CORNER = "16 577" -- 16 from the left, in the middle: 900 / 2 + 254 / 2
 local LETTER_WIDTH = 0.5 -- of the height of the font
 
@@ -1573,7 +1573,7 @@ end
 
 -- The small form. Where it goes on the screen is further down, under "The place when the form changes".
 
-local SMALL_SIZE, SMALL_SIZE_AT_200 = "252 84", 32 + 330 .. " 122"
+local SMALL_SIZE, SMALL_SIZE_AT_200 = "252 84", 32 + 344 .. " 122"
 
 local function openSmall(...)
   local game = newGame(...)
@@ -1629,7 +1629,7 @@ for _, scale in ipairs({ 1, 2 }) do
   -- The box of the title, arrow, X, the box of the clock, "Paused", play button and Reset
   expectEqual("places in the small form" .. at, places, scale == 1
     and "58 1 142 0, 196 -3 28 28, 224 -3 28 28, 100 54 56 16, 164 56 36 12, 12 33 32 32, 215 37 24 24"
-    or "58 1 252 0, 306 -3 28 28, 334 -3 28 28, 127 78 112 30, 247 84 54 18, 12 52 32 32, 325 56 24 24")
+    or "58 1 266 0, 320 -3 28 28, 348 -3 28 28, 134 78 112 30, 254 84 54 18, 12 52 32 32, 339 56 24 24")
 end
 
 do -- after login, with loot and with a price that is missing
@@ -1647,7 +1647,7 @@ do
   game.set("scale", 0.8)
   expectEqual("never lower than the corners of the frame need", game.GoldStacksTracker.height, 80)
 end
-for letters, width in pairs({ [7] = 32 + 330, [20] = 32 + 112 + 2 * (8 + 180 + 8 + 23) }) do
+for letters, width in pairs({ [7] = 32 + 344, [20] = 32 + 112 + 2 * (8 + 180 + 8 + 23) }) do
   local game = newGame(nil, 1000, "login", { QUEUED_STATUS_SUSPENDED = ("x"):rep(letters) })
   game.type("")
   game.set("scale", 2)
@@ -3876,7 +3876,7 @@ local function expectSaved(at, game, perHour, hasMissed)
       .. (hasMissed and "\n\n" .. SECOND_MISSED .. " (white)" or "") .. AUCTION_NOTE .. "\n\n"
   end
   game.press("History")
-  local places, click = read(false):match("^(.-)(<Click to show loot> %(green%))$")
+  local places, click = read(false):match("^(.-)(<Click to show this session> %(green%))$")
   assert(click and not places:find("[Aa]uction"), "the saved session while it is off" .. at)
   expectEqual("the saved session while it is on" .. at, read(true), places .. added .. click)
 end

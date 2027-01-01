@@ -1182,7 +1182,8 @@ local PLACES = {
         if text.parent ~= game.GoldStacksLoot.secondLine then return text end
       end
     end },
-  { name = "a session of the gold history", says = PRICE_IN_SHORT .. IN_TOOLTIP .. "\n\n<Click to show loot> (green)",
+  { name = "a session of the gold history",
+    says = PRICE_IN_SHORT .. IN_TOOLTIP .. "\n\n<Click to show this session> (green)",
     go = function(game)
       return openWindow(game.GoldStacksHistory, function() game.press("History") end).list.getRows()[1]
     end },
@@ -1195,6 +1196,11 @@ local PLACES = {
 }
 -- Those that are there without a session too, while the windows show the one that Reset has just saved
 local PLACES_AFTER_RESET = { PLACES[2], PLACES[4], PLACES[5], PLACES[7] }
+-- And those while the tracker shows a saved session from the history, with the row of that one
+local PLACES_OF_SAVED = { PLACES[1], PLACES[2], PLACES[3], PLACES[4], PLACES[5],
+  { name = "the session in the gold history that is shown",
+    says = PRICE_IN_SHORT .. IN_TOOLTIP .. "\n\n<Click to go back> (green)", go = PLACES[6].go },
+}
 local function readAt(game, object)
   game.pointer.move(object)
   return game.tooltip()
@@ -1258,7 +1264,7 @@ do
           expectSilence(name, readAt(game, object))
         end
       end
-      standIns.clickArrow(game.GoldStacksTracker, "Maximize")
+      if game.GoldStacksTracker.state.isSmall then standIns.clickArrow(game.GoldStacksTracker, "Maximize") end
       -- Whatever else says "Auction" in one of the windows, for example in a later version, has the credit too.
       local count = 0
       for _, window in ipairs(WINDOWS) do
@@ -1281,6 +1287,13 @@ do
     expectEqual("what Reset has saved, TSM: " .. state, standIns.readWords(game.GoldStacksTracker):match("^[^/]+"),
       "Session saved ")
     expectCredits(PLACES_AFTER_RESET, " after Reset", 3) -- there is no line below the words
+    local row = game.GoldStacksHistory.list.getRows()[1]
+    row.scripts.OnClick(row, "LeftButton", false)
+    expectEqual("the tracker after a click in the history", game.GoldStacksTracker.title.text, "Saved Session")
+    -- Both lie elsewhere, because the mouse of this test does not know that the list at the bar lies above them.
+    game.GoldStacksLoot:Hide()
+    game.GoldStacksHistory:SetPoint("TOPLEFT", game.GoldStacksTracker, "TOPRIGHT", 500, 0)
+    expectCredits(PLACES_OF_SAVED, " with a saved session", 4)
 
     -- The switch, also a gray one: the credit in the tooltip, and beside it the credit or the reason
     game.options.show()

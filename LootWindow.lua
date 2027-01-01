@@ -13,7 +13,8 @@ local sizes = ns.sizes
 -- Sizes in UI units. Only what the other windows do not have; the rest is in ns.sizes.
 local VISIBLE_ROWS = 10
 local ICON_SIZE, GAP_BEFORE_ICON, GAP_BEFORE_NAME = 20, 10, 6
-local NAME_WIDTH = 150 -- at most, with the count. Grows half as fast as the text.
+-- At most, with the count. Grows half as fast as the text. "Knight's Breastplate of the Bear" is 189 wide.
+local NAME_WIDTH = 190
 local GAP_BEFORE_COUNT = 4 -- grows with the Text Size
 local GAP_BEFORE_VENDOR, GAP_BEFORE_SECOND = 12, 16
 local GAP_BELOW_SECOND_LINE, HEADS_PADDING, GAP_ABOVE_NOTE = 4, 8, 2

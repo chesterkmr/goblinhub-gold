@@ -76,15 +76,15 @@ local function savedEntries()
   }
 end
 local LINES = {
-  "Felwood | 50g |  | 12/23/26 01:00:00 Thornwick | gray 25%",
-  "Eastern Plaguelands | 200g |  | 12/22/26 00:30:00 Thornwick | gold 100%",
-  "Westfall | 62s | 15c | 12/22/26 02:03:04 Mossbeard | gray 3%",
-  "Unknown | 123g | 45s | 12/21/26 01:00:00 Thornwick | gray 62%",
-  "Blackrock Depths | 100g |  | 12/20/26 01:00:00 Grimhollow Incomplete | gray 50%",
-  "Winterspring |  | 45c | 12/19/26 01:00:00 Thornwick | gray 3%",
-  "Tanaris | 1g |  | 12/05/26 100:00:00 Grimhollow | gray 3%",
+  "Felwood | 50g |  | 12/23/26 1 Hr Thornwick | gray 25%",
+  "Eastern Plaguelands | 200g |  | 12/22/26 30 Min Thornwick | gold 100%",
+  "Westfall | 62s | 15c | 12/22/26 2 Hr 3 Min Mossbeard | gray 3%",
+  "Unknown | 123g | 45s | 12/21/26 1 Hr Thornwick | gray 62%",
+  "Blackrock Depths | 100g |  | 12/20/26 1 Hr Grimhollow Incomplete | gray 50%",
+  "Winterspring |  | 45c | 12/19/26 1 Hr Thornwick | gray 3%",
+  "Tanaris | 1g |  | 12/05/26 100 Hr Grimhollow | gray 3%",
 }
-local BEST = "200g | Eastern Plaguelands | 12/22/26 00:30:00 Thornwick"
+local BEST = "200g | Eastern Plaguelands | 12/22/26 30 Min Thornwick"
 
 -- Logs in with a paused session of half an hour that made 3 gold per hour, so that the tracker is open.
 -- entries: the saved history. session: fields of the session that differ. texts: texts of the client that differ.
@@ -205,6 +205,7 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
   for name, value in pairs(historyGlobals) do globals[name] = value end
   for name, value in pairs(standIns.newOptionsGlobals(game, createFrame, uiParent)) do globals[name] = value end
   for name, value in pairs(standIns.newGoldGlobals()) do globals[name] = value end
+  globals.HOURS_ABBR, globals.MINUTES_ABBR = "%d Hr", "%d Min" -- as wide as in the game, without a grammar code
   for name, value in pairs(tooltipGlobals) do globals[name] = value end
   local tsmGlobals, tradeSkillMaster = standIns.newTSMGlobals()
   for name, value in pairs(tsmGlobals) do globals[name] = value end
@@ -627,9 +628,9 @@ do
   expectEqual("size", game.size(), SIZE)
   -- Light, number, zone, facts, line, list, scroll bar, line. The scroll bar gets its width from its template.
   expectEqual("layout", game.layout(),
-    "0 25 274 62, 113 29 48 24, 80 56 114 12, 64 72 146 10, 0 92 274 8, -6 100 268 250, 266 100 0 250, 0 350 274 8")
+    "0 25 274 62, 113 29 48 24, 80 56 114 12, 61.5 72 151 10, 0 92 274 8, -6 100 268 250, 266 100 0 250, 0 350 274 8")
   -- Strip, bar, facts, right ends of the amounts, X
-  expectEqual("layout of a row", game.rowLayout(), "0 0 268 50, 6 37 256 8, 6 21 146 10, 233 262, 250 20.5 12 12")
+  expectEqual("layout of a row", game.rowLayout(), "0 0 268 50, 6 37 256 8, 6 21 151 10, 233 262, 250 20.5 12 12")
   local art = "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
   expectEqual("art of the X", game.deleteArt(), art .. ", " .. art .. ", 1 1 12 12")
   game.expectFit("normal Text Size")
@@ -637,7 +638,7 @@ do
   game.set("scale", 2)
   expectEqual("height at 200%", game.GoblinHubGoldHistory.height, 538)
   -- The facts of Blackrock Depths are the widest part: day, length, character, sign and word, room for the X.
-  local width = 80 + 16 + 90 + 16 + 100 + 16 + 12 + 3 + 100 + 24
+  local width = 80 + 16 + #"2 Hr 3 Min" * 10 + 16 + 100 + 16 + 12 + 3 + 100 + 24
   expectEqual("size of a row at 200%", game.rowLayout():match("^%S+ %S+ (%S+ %S+),"), 12 + width .. " 74")
   expectEqual("the X at 200%", game.rowLayout():match("[^,]+$"), " " .. width - 6 .. " 39.5 12 12")
   expectRows("rows at 200%", game, 1)
@@ -659,16 +660,16 @@ end
 do
   local game = open({ newEntry(21, "Duskwood", 1800, "Anna", 61728394.5), newEntry(20, "Westfall", 1800, "Anna", 300) })
   expectEqual("a coin instead of its name", game.rows():match("[^\n]+$"),
-    "Westfall | 6s |  | 12/20/26 00:30:00 Anna | gray 3%")
+    "Westfall | 6s |  | 12/20/26 30 Min Anna | gray 3%")
   game.set("isColorblind", true)
   expectEqual("colorblind mode switched on while open", game.rows():match("[^\n]+$"),
-    "Westfall | 6 silver |  | 12/20/26 00:30:00 Anna | gray 3%")
+    "Westfall | 6 silver |  | 12/20/26 30 Min Anna | gray 3%")
   game.set("scale", 2)
   expectEqual("large amounts, best session", game.best(),
-    "12,345 gold 67 silver | Duskwood | 12/21/26 00:30:00 Anna")
+    "12,345 gold 67 silver | Duskwood | 12/21/26 30 Min Anna")
   expectEqual("large amounts, rows", game.rows(),
-    "Duskwood | 12,345 gold | 67 silver | 12/21/26 00:30:00 Anna | gold 100%\n"
-    .. "Westfall | 6 silver |  | 12/20/26 00:30:00 Anna | gray 3%")
+    "Duskwood | 12,345 gold | 67 silver | 12/21/26 30 Min Anna | gold 100%\n"
+    .. "Westfall | 6 silver |  | 12/20/26 30 Min Anna | gray 3%")
   expectEqual("the number is the widest part", game.GoblinHubGoldHistory.width, 48 + 21 * 24)
   game.expectFit("large amounts")
 end
@@ -696,9 +697,9 @@ end
 -- Every entry counts for the width, also one that is out of sight. 48: the edges of the window and what follows a row.
 for name, case in pairs({
   zone = { 60 * 6 + 16 + 14 + 8 + 21, newEntry(1, ("x"):rep(60), 3600, "Anna", 10000) },
-  character = { 40 + 8 + 40 + 8 + 60 * 5 + 24, newEntry(1, "Duskwood", 3600, ("x"):rep(60), 10000) },
+  character = { 40 + 8 + #"1 Hr" * 5 + 8 + 60 * 5 + 24, newEntry(1, "Duskwood", 3600, ("x"):rep(60), 10000) },
   incomplete = {
-    40 + 8 + 40 + 8 + 60 * 5 + 8 + 12 + 3 + 50 + 24, newEntry(1, "Duskwood", 3600, ("x"):rep(60), 10000, true),
+    40 + 8 + #"1 Hr" * 5 + 8 + 60 * 5 + 8 + 12 + 3 + 50 + 24, newEntry(1, "Duskwood", 3600, ("x"):rep(60), 10000, true),
   },
 }) do
   local entries = repeated(6, 2, "Westfall", 3600, "Anna", 10000)
@@ -723,8 +724,8 @@ do
     newEntry(21, "C", 3600, "Anna", 10099),
   })
   expectEqual("just below and above one gold", game.rows(),
-    "A | 99s | 99c | 12/21/26 01:00:00 Anna | gray 100%\nB | 1g |  | 12/21/26 01:00:00 Anna | gold 100%\n"
-    .. "C | 1g |  | 12/21/26 01:00:00 Anna | gold 100%")
+    "A | 99s | 99c | 12/21/26 1 Hr Anna | gray 100%\nB | 1g |  | 12/21/26 1 Hr Anna | gold 100%\n"
+    .. "C | 1g |  | 12/21/26 1 Hr Anna | gold 100%")
 end
 
 -- The best session
@@ -733,19 +734,19 @@ do
   local entries = savedEntries()
   table.insert(entries, newEntry(4, "Azshara", 130, "Mossbeard", 412500)) -- 1142 gold 30 silver, and the oldest
   local game = open(entries)
-  expectEqual("short and lucky", game.best(), "1,142g 30s | Azshara | 12/04/26 00:02:10 Mossbeard")
+  expectEqual("short and lucky", game.best(), "1,142g 30s | Azshara | 12/04/26 2 Min Mossbeard")
   expectEqual("bar of the second best", game.rows():match("Eastern[^\n]+"),
-    "Eastern Plaguelands | 200g |  | 12/22/26 00:30:00 Thornwick | gray 18%")
+    "Eastern Plaguelands | 200g |  | 12/22/26 30 Min Thornwick | gray 18%")
 end
 
 do
   local game = open({
     newEntry(22, "Westfall", 3600, "Anna", 100000), newEntry(21, "Duskwood", 1800, "Anna", 100000, true),
   })
-  expectEqual("incomplete, best session", game.best(), "20g | Duskwood | 12/21/26 00:30:00 Anna Incomplete")
+  expectEqual("incomplete, best session", game.best(), "20g | Duskwood | 12/21/26 30 Min Anna Incomplete")
   expectEqual("incomplete, and one half as good", game.rows(),
-    "Westfall | 10g |  | 12/22/26 01:00:00 Anna | gray 50%\n"
-    .. "Duskwood | 20g |  | 12/21/26 00:30:00 Anna Incomplete | gold 100%")
+    "Westfall | 10g |  | 12/22/26 1 Hr Anna | gray 50%\n"
+    .. "Duskwood | 20g |  | 12/21/26 30 Min Anna Incomplete | gold 100%")
 end
 
 do
@@ -753,10 +754,10 @@ do
     newEntry(23, "Felwood", 3600, "Anna", 5), newEntry(22, "Westfall", 3600, "Anna", 100000),
     newEntry(21, "Duskwood", 1800, "Anna", 50000),
   })
-  expectEqual("equal sessions, best session", game.best(), "10g | Westfall | 12/22/26 01:00:00 Anna")
+  expectEqual("equal sessions, best session", game.best(), "10g | Westfall | 12/22/26 1 Hr Anna")
   expectEqual("equal sessions", game.rows(),
-    "Felwood |  | 5c | 12/23/26 01:00:00 Anna | gray 3%\nWestfall | 10g |  | 12/22/26 01:00:00 Anna | gold 100%\n"
-    .. "Duskwood | 10g |  | 12/21/26 00:30:00 Anna | gold 100%")
+    "Felwood |  | 5c | 12/23/26 1 Hr Anna | gray 3%\nWestfall | 10g |  | 12/22/26 1 Hr Anna | gold 100%\n"
+    .. "Duskwood | 10g |  | 12/21/26 30 Min Anna | gold 100%")
 end
 
 do
@@ -767,7 +768,7 @@ do
   expectEqual("nothing saved, size", game.size(), SIZE)
   game.press("Reset")
   expectEqual("the first session, best session", game.best(), "3g | " .. ONLY_ONE)
-  expectEqual("the first session", game.rows(), "Duskwood | 3g |  | 12/24/26 00:30:00 Anna | gold 100%")
+  expectEqual("the first session", game.rows(), "Duskwood | 3g |  | 12/24/26 30 Min Anna | gold 100%")
   expectEqual("the first session lights up", game.flashes(), "Duskwood")
   expectEqual("the first session, size", game.size(), SIZE)
   game.expectFit("the first session")
@@ -775,7 +776,7 @@ do
   game.press("Start")
   game.farm(3600, 100)
   game.press("Reset")
-  expectEqual("the second session", game.best(), "3g | Duskwood | 12/24/26 00:30:00 Anna")
+  expectEqual("the second session", game.best(), "3g | Duskwood | 12/24/26 30 Min Anna")
   expectEqual("the second session, size", game.size(), SIZE)
   for index, expected in ipairs({ "1s | " .. ONLY_ONE, NO_BEST }) do -- the better one goes first
     game.askToDelete(1)
@@ -786,10 +787,21 @@ do
   end
 end
 
+-- The length stands in full minutes, rounded down, in words, in a row and on top. The last one only a damaged file has.
+for seconds, words in pairs({
+  [2579] = "42 Min", [60] = "1 Min", [119] = "1 Min", [3600] = "1 Hr", [4470] = "1 Hr 14 Min", [7259] = "2 Hr",
+  [359999] = "99 Hr 59 Min", [361200] = "100 Hr", [1e300] = "> 999 Hr",
+}) do
+  local game = open({ newEntry(21, "Westfall", seconds, "Anna", 20000), newEntry(20, "Duskwood", 3600, "Anna", 0) })
+  expectEqual("the length on top", game.best():match("12/21/26 (.+) Anna$"), words)
+  expectEqual("the length in a row", game.rows():match("12/21/26 (.-) Anna"), words)
+  game.expectFit("a length of " .. words)
+end
+
 do -- The only session is incomplete, or from a dungeon: its row says so, and nothing on top.
   local game = open({ standIns.spendIn(newEntry(21, "", 1800, "Anna", 50000, true), { "Deadmines", 1800, "party" }) })
   expectEqual("the only one is incomplete", game.best(), "10g | " .. ONLY_ONE)
-  expectEqual("what its row says", game.rows(), "Deadmines | 10g |  | 12/21/26 00:30:00 Anna Incomplete | gold 100%")
+  expectEqual("what its row says", game.rows(), "Deadmines | 10g |  | 12/21/26 30 Min Anna Incomplete | gold 100%")
   expectEqual("no sign on top", game.bestName(), "")
 end
 
@@ -889,7 +901,7 @@ do
     local game = open(entries)
     for _ = 1, count do game.scroll(1) end
     expectEqual("the oldest of " .. count, game.rows():match("[^\n]+$"),
-      "Tanaris | 50s |  | 12/01/26 01:00:00 Anna | gray 50%")
+      "Tanaris | 50s |  | 12/01/26 1 Hr Anna | gray 50%")
     table.insert(objects, game.countObjects())
   end
   expectEqual("frames, textures and texts for 200 entries", objects[2], objects[1])
@@ -942,7 +954,7 @@ local function measureAll(game, size)
   return table.concat({ game.size(), game.place(), game.layout(), game.rowLayout() }, ", ")
 end
 local AT_100, AT_200 = measureAll(openAt(1), 1), measureAll(openAt(2), 2)
-local SIZE_AT_200 = 48 + 457 .. " 538" -- the width of a row at 200% is from above
+local SIZE_AT_200 = 48 + 467 .. " 538" -- the width of a row at 200% is from above
 assert(AT_100:find(SIZE, 1, true) == 1 and AT_200:find(SIZE_AT_200, 1, true) == 1, "sizes at 100% and 200%")
 
 for name, case in pairs({
@@ -991,7 +1003,7 @@ do
   game.scroll(2)
   game.press("Reset")
   expectEqual("saved while open", game.rows():match("^[^\n]+\n[^\n]+"),
-    "Duskwood | 3g |  | 12/24/26 00:30:00 Anna | gray 3%\n" .. LINES[1])
+    "Duskwood | 3g |  | 12/24/26 30 Min Anna | gray 3%\n" .. LINES[1])
   expectEqual("the new entry lights up", game.flashes(), "Duskwood")
   game.scroll(3)
   expectEqual("the row does not light up for another entry", game.flashes(), "")
@@ -1003,7 +1015,7 @@ do -- "History open": the session is saved because the player enters another dun
   game.scroll(2)
   game.enter("Scholomance")
   expectEqual("another dungeon while open", game.rows():match("^[^\n]+\n[^\n]+"),
-    "Duskwood | 3g |  | 12/24/26 00:30:00 Anna | gray 3%\n" .. LINES[1])
+    "Duskwood | 3g |  | 12/24/26 30 Min Anna | gray 3%\n" .. LINES[1])
   expectEqual("the entry of the last dungeon lights up", game.flashes(), "Duskwood")
   expectEqual("the tracker beside it", game.note(), "Your last session was saved.")
 end
@@ -1013,11 +1025,11 @@ do
   local game = open(savedEntries(), session)
   game.press("Reset")
   expectEqual("started before others, new best session", game.best(),
-    "1,000g | Duskwood | 12/20/26 00:30:00 Anna Incomplete")
+    "1,000g | Duskwood | 12/20/26 30 Min Anna Incomplete")
   expectEqual("started before others, in the middle", game.rows():match("^[^\n]+\n[^\n]+\n([^\n]+)"),
-    "Duskwood | 1,000g |  | 12/20/26 00:30:00 Anna Incomplete | gold 100%")
+    "Duskwood | 1,000g |  | 12/20/26 30 Min Anna Incomplete | gold 100%")
   expectEqual("the old best session is measured against the new one", game.rows():match("Unknown[^\n]+"),
-    "Unknown | 123g | 45s | 12/21/26 01:00:00 Thornwick | gray 12%")
+    "Unknown | 123g | 45s | 12/21/26 1 Hr Thornwick | gray 12%")
   expectEqual("started before others, lights up", game.flashes(), "Duskwood")
 end
 
@@ -1057,7 +1069,7 @@ do
   expectEqual("nothing was drawn", game.countObjects(), objects)
   game.press("History")
   expectEqual("shown at the next opening", game.rows():match("^[^\n]+"),
-    "Duskwood | 3g |  | 12/24/26 00:30:00 Anna | gray 3%")
+    "Duskwood | 3g |  | 12/24/26 30 Min Anna | gray 3%")
   expectEqual("it does not light up later", game.flashes(), "")
 end
 
@@ -1500,7 +1512,6 @@ local spendIn = standIns.spendIn
 local function withPoorer(entry)
   return { entry, newEntry(1, "Ashenvale", 3600, "Anna", 1) }
 end
-local TIMES = { HOURS_ABBR = "%d Hr", MINUTES_ABBR = "%d Min" } -- without the letters of a grammar code
 
 -- What the row and the top say, with the signs in sight
 for _, case in ipairs({
@@ -1691,7 +1702,7 @@ for name, case in pairs({
     { "Blackrock Depths", 2400, "party" }, { "Blackrock Depths", 600 } },
 }) do
   for _, isIncomplete in ipairs({ false, true }) do
-    local game = open({ spendIn(newEntry(21, nil, case[1], "Anna", 10000, isIncomplete), unpack(case, 3)) }, nil, TIMES)
+    local game = open({ spendIn(newEntry(21, nil, case[1], "Anna", 10000, isIncomplete), unpack(case, 3)) })
     game.point(1)
     expectEqual("tooltip, " .. name .. (isIncomplete and ", incomplete" or ""), game.tooltip(),
       (case[2] and case[2] .. "\n\n" or "") .. (isIncomplete and WHY_INCOMPLETE .. "\n\n" or "") .. CLICK)
@@ -1709,7 +1720,7 @@ end
 do -- from the row to its X and back, and to a row without places
   local entries = { spendIn(newEntry(22, nil, 600, "Anna", 10000), { "Wailing Caverns", 600, "party" }),
     spendIn(newEntry(21, nil, 600, "Anna", 10000), { "Westfall", 600 }) }
-  local game = open(entries, nil, TIMES)
+  local game = open(entries)
   for _ = 1, 2 do
     game.point(1)
     expectEqual("tooltip of the dungeon", game.tooltip(), CAVERNS .. ": 10 Min (gold)\n\n" .. CLICK)
@@ -1735,7 +1746,7 @@ for _, case in ipairs({
     { "Duskwood", 1740 }, { "Wailing Caverns", 60, "party" } },
 }) do
   local zones = spendIn({}, unpack(case, 3)).zones
-  local game = open({ newEntry(1, "Ashenvale", 3600, "Anna", 1) }, { zones = zones }, TIMES)
+  local game = open({ newEntry(1, "Ashenvale", 3600, "Anna", 1) }, { zones = zones })
   game.press("Reset")
   expectEqual("the row after Reset", game.names(), case[1] .. "\nAshenvale")
   expectEqual("the top after Reset", game.bestName(), case[1])
@@ -1770,7 +1781,7 @@ for name, case in pairs({
     for tsm, text in pairs({ on = case[1], off = case[2], ["not installed"] = case[2] }) do
       local entry = spendIn(newEntry(21, nil, 1800, "Anna", 10000), unpack(zones))
       for key, value in pairs(case[3]) do entry[key] = value end
-      local game = open({ entry }, nil, TIMES, nil, nil, nil, tsm ~= "not installed" and tsm or nil)
+      local game = open({ entry }, nil, nil, nil, nil, nil, tsm ~= "not installed" and tsm or nil)
       game.point(1)
       local at = (", %s, TSM %s, %d places"):format(name, tsm, #zones)
       expectEqual("the switch" .. at, game.isTSMOn(), tsm ~= "off")
@@ -1785,7 +1796,7 @@ do -- A character who has never touched the switch, and a session that was saved
   -- until the player switches it on, and once it is off again.
   local entry = newEntry(21, "Westfall", 1800, "Anna", 10000)
   entry.secondMore, entry.secondMissed = 40000, true
-  local game = open({ entry }, nil, TIMES, nil, nil, nil, "off")
+  local game = open({ entry }, nil, nil, nil, nil, nil, "off")
   local row, best = game.rows(), game.best()
   for _, step in ipairs({ "never touched", "switched on", "switched off" }) do
     local at, isOn = ", " .. step, step == "switched on"
@@ -1805,9 +1816,9 @@ do -- "Not the best", and TradeSkillMaster gets its prices late: the history ask
   entries[1].secondMore, entries[2].secondMore = 0, 990000
   local game = newGame(entries, nil, nil, nil, nil, nil, "on")
   game.press("History")
-  expectEqual("the best by the vendor price", game.best(), "2g | Felwood | 12/22/26 01:00:00 Anna")
+  expectEqual("the best by the vendor price", game.best(), "2g | Felwood | 12/22/26 1 Hr Anna")
   expectEqual("the bars by the vendor price", game.rows(),
-    "Felwood | 2g |  | 12/22/26 01:00:00 Anna | gold 100%\nTanaris | 1g |  | 12/21/26 01:00:00 Anna | gray 50%")
+    "Felwood | 2g |  | 12/22/26 1 Hr Anna | gold 100%\nTanaris | 1g |  | 12/21/26 1 Hr Anna | gray 50%")
   game.point(2)
   expectEqual("more by TSM", game.tooltip(), "Auction Value per Hour: 100g (gold)\n\n" .. CREDIT .. CLICK)
 
@@ -2135,9 +2146,9 @@ do
   game.box.press("Delete")
   expectEqual("the question after Delete", game.box.isOpen, false)
   expectEqual("delete one", zonesIn(entries), "Felwood, Tanaris")
-  expectEqual("best session deleted, the next best one", game.best(), "50g | Felwood | 12/23/26 01:00:00 Anna")
+  expectEqual("best session deleted, the next best one", game.best(), "50g | Felwood | 12/23/26 1 Hr Anna")
   expectEqual("best session deleted, rows", game.rows(),
-    "Felwood | 50g |  | 12/23/26 01:00:00 Anna | gold 100%\nTanaris | 25g |  | 12/21/26 01:00:00 Anna | gray 50%")
+    "Felwood | 50g |  | 12/23/26 1 Hr Anna | gold 100%\nTanaris | 25g |  | 12/21/26 1 Hr Anna | gray 50%")
   expectEqual("the next entry is not lit yet", game.lit(), "")
   game.cover(false)
   expectEqual("the next entry under the mouse", game.lit(), "Tanaris 1")
@@ -2361,9 +2372,9 @@ local function worthlessEntries()
   return entries
 end
 local ZERO_ROWS = {
-  "Westfall |  | 0c | 12/23/26 00:20:00 Anna | gold 3%",
-  "Duskwood |  | 0c | 12/22/26 00:05:00 Anna Incomplete | gold 3%",
-  "Tanaris |  | 0c | 12/21/26 02:00:00 Berta | gold 3%",
+  "Westfall |  | 0c | 12/23/26 20 Min Anna | gold 3%",
+  "Duskwood |  | 0c | 12/22/26 5 Min Anna Incomplete | gold 3%",
+  "Tanaris |  | 0c | 12/21/26 2 Hr Berta | gold 3%",
 }
 -- color: of the bars, "gray" beside a better session. first, last: which of the three, all if left out
 local function getZeroRows(color, first, last)
@@ -2380,7 +2391,7 @@ do -- nothing else is saved
       game.set("isColorblind", isColorblind)
       expectEqual("only 0 copper, title" .. at, game.title(), "Best Gold per Hour")
       expectEqual("only 0 copper, best session" .. at, game.best(),
-        (isColorblind and "0 copper" or "0c") .. " | Westfall | 12/23/26 00:20:00 Anna")
+        (isColorblind and "0 copper" or "0c") .. " | Westfall | 12/23/26 20 Min Anna")
       expectEqual("only 0 copper, rows" .. at, game.rows(), isColorblind and rows:gsub("0c", "0 copper") or rows)
       game.expectFit("only 0 copper" .. at, scale)
     end
@@ -2406,17 +2417,17 @@ do -- "Only sessions with 0 copper per hour", with a usual one beside them until
   local entries = worthlessEntries()
   table.insert(entries, 2, newEntry(22, "Felwood", 3600, "Anna", 500))
   local game = open(entries)
-  expectEqual("beside a usual one, best session", game.best(), "5s | Felwood | 12/22/26 01:00:00 Anna")
+  expectEqual("beside a usual one, best session", game.best(), "5s | Felwood | 12/22/26 1 Hr Anna")
   expectEqual("beside a usual one, rows", game.rows(), getZeroRows("gray", 1, 1)
-    .. "\nFelwood | 5s |  | 12/22/26 01:00:00 Anna | gold 100%\n" .. getZeroRows("gray", 2, 3))
+    .. "\nFelwood | 5s |  | 12/22/26 1 Hr Anna | gold 100%\n" .. getZeroRows("gray", 2, 3))
   game.askToDelete(2)
   game.box.press("Delete")
-  expectEqual("the usual one is deleted, best session", game.best(), "0c | Westfall | 12/23/26 00:20:00 Anna")
+  expectEqual("the usual one is deleted, best session", game.best(), "0c | Westfall | 12/23/26 20 Min Anna")
   expectEqual("the usual one is deleted, rows", game.rows(), getZeroRows("gold"))
 
   -- The question, and one after the other goes.
   for index, case in ipairs({
-    { "Westfall, 12/23/26", "0c | Duskwood | 12/22/26 00:05:00 Anna Incomplete" },
+    { "Westfall, 12/23/26", "0c | Duskwood | 12/22/26 5 Min Anna Incomplete" },
     { "Duskwood, 12/22/26", "0c | " .. ONLY_ONE },
     { "Tanaris, 12/21/26", NO_BEST },
   }) do
@@ -2451,8 +2462,8 @@ for _, isFirst in ipairs({ true, false }) do -- Reset with the history open
   expectEqual("0 copper at Reset, tracker" .. at, game.told() .. game.note(),
     "Session saved / 0c per hour | 0c | 0c | 0c | soft")
   expectEqual("0 copper at Reset, best session" .. at, game.best(),
-    "0c | " .. (isFirst and ONLY_ONE or "Duskwood | 12/24/26 00:30:00 Anna"))
-  expectEqual("0 copper at Reset, rows" .. at, game.rows(), "Duskwood |  | 0c | 12/24/26 00:30:00 Anna | gold 3%"
+    "0c | " .. (isFirst and ONLY_ONE or "Duskwood | 12/24/26 30 Min Anna"))
+  expectEqual("0 copper at Reset, rows" .. at, game.rows(), "Duskwood |  | 0c | 12/24/26 30 Min Anna | gold 3%"
     .. (isFirst and "" or "\n" .. getZeroRows("gold")))
   expectEqual("0 copper at Reset lights up" .. at, game.flashes(), "Duskwood")
 end

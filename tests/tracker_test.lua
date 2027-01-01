@@ -103,6 +103,7 @@ local function newGame(saved, now, arrival, texts, prices)
   local game = { sounds = {}, chat = {}, isColorblind = false, asked = 0, texts = 0 }
   game.prices, game.kinds = prices or {}, {}
   game.scale, game.hasCoins = saved and saved.scale or 1, saved and saved.hasCoins
+  if saved then game.groundLacks, game.failingPiece = saved.groundLacks, saved.failingPiece end
   game.errors = 0 -- raised by it while the game was calling the addon for an event
   game.player, game.serverTime = "Anna", TUESDAY -- a test can change them at any time, and where the character is
   game.zone, game.instance = saved and saved.zone or "Duskwood", saved and saved.instance
@@ -325,6 +326,9 @@ local function newGame(saved, now, arrival, texts, prices)
     return places
   end
 
+  function game.checkGround()
+    standIns.checkGround(game, created, { "GoblinHubGoldTracker", "GoblinHubGoldHistory", "GoblinHubGoldLoot" })
+  end
   -- The session itself, for what only loot can change.
   function game.session() return globals.GoblinHubGoldCharacterDB.session end
   -- All sessions in words, the first one first: start in seconds after MONDAY, zone, seconds, copper. Behind "|" the
@@ -6742,6 +6746,32 @@ do -- the history, dragged and closed
   expectForgotten("the history was closed", game)
   game.press("History")
   expectEqual("the history opened after the reset", describeOpen(game), "gold 16 577, history 276 577")
+end
+
+-- The ground of all three windows, which no form, no Text Size, no amount and no closing touches again. If a later
+-- client lacks a piece of it, or does not let it have a color, each window opens all the same.
+for _, case in ipairs({
+  {}, { groundLacks = "Bg" }, { groundLacks = "BottomLeft" }, { groundLacks = "BottomRight" },
+  { groundLacks = "BottomEdge" }, { groundLacks = "TopSection" }, { failingPiece = "BottomLeft" },
+  { failingPiece = "TopSection" },
+}) do
+  local game = newGame(case, 1000, "login")
+  if not case.failingPiece then game.checkGround() end
+  openInOrder(game, "gold history")
+  game.press("Start")
+  game.lootCoins(2, 0)
+  game.listButton().scripts.OnClick(game.listButton(), "LeftButton", false)
+  game.clickArrow("Minimize")
+  game.set("scale", 2)
+  game.clickArrow("Maximize")
+  game.press("Pause")
+  for _, name in ipairs({ "GoblinHubGoldTracker", "GoblinHubGoldHistory", "GoblinHubGoldLoot" }) do
+    expectEqual(name .. " is open", game[name]:IsVisible(), true)
+    game[name]:Hide()
+  end
+  game.type("")
+  if not case.failingPiece then game.checkGround() end
+  expectEqual("errors about the ground", game.errors, 0)
 end
 
 -- Whether anything was moved, one window after the other. With the list of loot: tests/loot_test.lua

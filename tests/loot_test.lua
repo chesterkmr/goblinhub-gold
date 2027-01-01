@@ -248,6 +248,7 @@ local function newGame(options)
   }) do
     for name, value in pairs(values) do globals[name] = value end
   end
+  globals.HOURS_ABBR, globals.MINUTES_ABBR = "%d Hr", "%d Min" -- as wide as in the game, without a grammar code
   game.box = boxes.GOBLINHUBGOLD_DELETE_SESSION
 
   -- Loading. The saved tables are there only when the files have run, and nothing may ask for them before.
@@ -819,7 +820,7 @@ local function newGame(options)
           expectGap("name and count", right, row.count:GetLeft(), 4 * size)
           right = row.count:GetRight()
         end
-        assert(right - row.name:GetLeft() <= 150 * (1 + (size - 1) / 2) + 1, at .. ": the name is too wide")
+        assert(right - row.name:GetLeft() <= 190 * (1 + (size - 1) / 2) + 1, at .. ": the name is too wide")
         local vendorLeft, vendorRight = see(row.vendor)
         expectGap("name and first value", right, vendorLeft, 12)
         if row.second:IsVisible() then
@@ -895,14 +896,14 @@ end
 
 -- Sizes and places, written out by hand. All sizes at the top follow from the heights 8, 26, 16 + 4 with the second
 -- value, 16, 14, 8, 18, 8, 240, 8, 2 and 10. With the letters of this test the time is 8 x 5 = 40 wide, with AM and PM
--- 55, "88g 88s 88c" 77, and a note of 56 letters 280. So a row has 40 + 10 + 20 + 6 + 150 + 12 + 77 = 315, and with the
+-- 55, "88g 88s 88c" 77, and a note of 56 letters 280. So a row has 40 + 10 + 20 + 6 + 190 + 12 + 77 = 355, and with the
 -- second value 16 + 77 more.
 
-local WIDTH, WIDER_TIME, SECOND_COLUMN = 48 + 315, 15, 93
+local WIDTH, WIDER_TIME, SECOND_COLUMN = 48 + 355, 15, 93
 local HEIGHT, SECOND_LINE = 392, 20
--- At 200% times and values are twice as wide, and the name has 225: 80 + 10 + 20 + 6 + 225 + 12 + 154 = 507, which is
+-- At 200% times and values are twice as wide, and the name has 285: 80 + 10 + 20 + 6 + 285 + 12 + 154 = 567, which is
 -- more than the longest note has, and 16 + 154 more with the second value.
-local WIDTH_AT_200, WIDTH_AT_200_WITH_TSM = 48 + 507, 48 + 507 + 170
+local WIDTH_AT_200, WIDTH_AT_200_WITH_TSM = 48 + 567, 48 + 567 + 170
 local HEIGHT_AT_200, SECOND_LINE_AT_200 = 578, 34
 
 local function playSome(game)
@@ -920,16 +921,16 @@ for _, hasTSM in ipairs({ false, true }) do
   expectEqual("size" .. at, game.size(), WIDTH + extra .. " " .. height)
   if hasTSM then
     expectEqual("places at the top" .. at, game.layout(),
-      "0 25 426 82, 147 29 132 24, 150.5 54 125 16, 192 76 42 12, 148 92 130 10, 285 116 30 10, 373 116 35 10, "
-      .. "0 130 426 8, -6 138 420 240, 418 138 0 240, 0 378 426 8, 213 388 0 10")
+      "0 25 466 82, 167 29 132 24, 170.5 54 125 16, 212 76 42 12, 168 92 130 10, 325 116 30 10, 413 116 35 10, "
+      .. "0 130 466 8, -6 138 460 240, 458 138 0 240, 0 378 466 8, 233 388 0 10")
     expectEqual("places in a line" .. at, game.rowLayout(1),
-      "0 145 40 10, 50 140 20 20, 76 144 60 12, 140 144 12 12, 315, 408")
+      "0 145 40 10, 50 140 20 20, 76 144 60 12, 140 144 12 12, 355, 448")
   else
     expectEqual("places at the top" .. at, game.layout(),
-      "0 25 333 62, 100.5 29 132 24, 145.5 56 42 12, 101.5 72 130 10, 265 96 50 10, 0 110 333 8, -6 118 327 240, "
-      .. "325 118 0 240, 0 358 333 8, 166.5 368 0 10")
+      "0 25 373 62, 120.5 29 132 24, 165.5 56 42 12, 121.5 72 130 10, 305 96 50 10, 0 110 373 8, -6 118 367 240, "
+      .. "365 118 0 240, 0 358 373 8, 186.5 368 0 10")
     expectEqual("places in a line" .. at, game.rowLayout(1),
-      "0 125 40 10, 50 120 20 20, 76 124 60 12, 140 124 12 12, 315")
+      "0 125 40 10, 50 120 20 20, 76 124 60 12, 140 124 12 12, 355")
   end
   game.set("has24Hours", false)
   expectEqual("size with 12 hours" .. at, game.size(), WIDTH + extra + WIDER_TIME .. " " .. height)
@@ -972,15 +973,17 @@ do
   for length in ipairs(lengths) do ITEMS[length] = nil end
 end
 
--- "Long name": with its count it has 150, that is 25 letters of 6. "x12" takes 18 and the gap 4, so 128 are left.
+-- A name has 190 with its count, that is 31 letters of 6. "x12" takes 18 and the gap 4, so 168 are left, 28 letters.
 do
   ITEMS[10] = { name = "Pattern: Extremely Long Shadoweave Gloves", quality = 2, price = 1000, bind = NONE }
+  ITEMS[11] = { name = "Knight's Breastplate of the Owl", quality = 2, price = 1000, bind = NONE }
   local game = open()
   game.loot(10, 12)
   game.loot(10)
-  expectEqual("a long name", game.rows(),
-    "12:00:00 Pattern: Extremely Lon... | 10s\n12:00:00 Pattern: Extremely... x12 | 1g 20s")
-  ITEMS[10] = nil
+  game.loot(11)
+  expectEqual("long names", game.rows(), "12:00:00 Knight's Breastplate of the Owl | 10s\n"
+    .. "12:00:00 Pattern: Extremely Long Shad... | 10s\n12:00:00 Pattern: Extremely Long S... x12 | 1g 20s")
+  ITEMS[10], ITEMS[11] = nil, nil
 end
 
 -- "Both columns": coins have the same amount in both, and each column adds up to its sum.
@@ -1140,7 +1143,7 @@ do
   game.press("Reset")
   expectEqual("reset before the price", game.rows(), "12:00:00 Loading... | -- | --\n12:00:00 Coins | 3s | 3s")
   expectEqual("reset before the price, the top", game.top(),
-    "3s | Auction 3s | Westfall | 12/21/26 00:10:00 Anna Incomplete")
+    "3s | Auction 3s | Westfall | 12/21/26 10 Min Anna Incomplete")
   game.point(1)
   expectEqual("reset before the price, the tooltip", game.tooltip(), "<" .. partOf(SILK) .. ">")
   game.arrive(SILK)
@@ -1321,12 +1324,12 @@ do -- "In a fight": the stand-ins stop the test at anything that is blocked ther
   game.point(2)
   game.drag(game.GoblinHubGoldLoot, 500, 100)
   game.pointAway()
-  expectEqual("dragged in a fight", game.place(), "500 to 863, 100 to 492")
+  expectEqual("dragged in a fight", game.place(), "500 to 903, 100 to 492")
   game.closeWithX()
   expectEqual("closed in a fight", game.isOpen(), false)
 end
 
--- Where the list opens. The tracker is 252 by 254, the history 304 by 372 and the list 363 by 392.
+-- Where the list opens. The tracker is 252 by 254, the history 304 by 372 and the list 403 by 392.
 
 local function savedAndOpen(options) -- a running session, the history with one saved session
   local game = openHistoryWith({ newEntry({ lines = { HOUR_AGO .. " 1000" } }) }, options)
@@ -1335,18 +1338,18 @@ end
 
 do
   local game = open()
-  expectEqual("beside the tracker", game.place(), "276 to 639, 257 to 649")
+  expectEqual("beside the tracker", game.place(), "276 to 679, 257 to 649")
   local plain = game.openPlain(252, 333) -- another window of the addon
-  expectEqual("another window goes past it", game.place(plain), "647 to 899, 257 to 590")
+  expectEqual("another window goes past it", game.place(plain), "687 to 939, 257 to 590")
   game.closeWithX()
   game.drag(game.GoblinHubGoldTracker, 1000, 100)
   game.clickList()
-  -- 1000 - 8 - 363 = 629 is where the other window stands, so it goes past that one too.
-  expectEqual("on the side with more room, past another window", game.place(), "276 to 639, 257 to 649")
+  -- 1000 - 8 - 403 = 589: there the other window is in the way, so it goes past that one too.
+  expectEqual("on the side with more room, past another window", game.place(), "276 to 679, 257 to 649")
   game.closeWithX()
   plain:Hide()
   game.clickList()
-  expectEqual("on the side with more room", game.place(), "629 to 992, 100 to 492")
+  expectEqual("on the side with more room", game.place(), "589 to 992, 100 to 492")
 end
 
 do -- loot while the player drags the window: it gets no new anchors before the end
@@ -1366,18 +1369,18 @@ do
   local history = game.place(game.GoblinHubGoldHistory)
   expectEqual("the history beside the tracker", history, "276 to 580, 257 to 629")
   game.openSaved(1)
-  expectEqual("beyond the history", game.place(), "588 to 951, 257 to 649")
+  expectEqual("beyond the history", game.place(), "588 to 991, 257 to 649")
   expectEqual("the history stays", game.place(game.GoblinHubGoldHistory), history)
   -- "Dragged": it opens there again, whatever it is opened from
   game.drag(game.GoblinHubGoldLoot, 700, 40)
   game.openSaved(1)
   expectEqual("closed with a second click on the row", game.isOpen(), false)
   game.clickList()
-  expectEqual("where it was left", game.place(), "700 to 1063, 40 to 432")
-  game.set("scale", 2) -- 48 + 507 wide, so it has to go to the left
-  expectEqual("the corner stays at 200%", game.place(), "700 to 1255, 40 to 618")
+  expectEqual("where it was left", game.place(), "700 to 1103, 40 to 432")
+  game.set("scale", 2) -- 48 + 567 wide, for which there is room
+  expectEqual("the corner stays at 200%", game.place(), "700 to 1315, 40 to 618")
   game.set("scale", 1)
-  expectEqual("the corner at 100% again", game.place(), "700 to 1063, 40 to 432")
+  expectEqual("the corner at 100% again", game.place(), "700 to 1103, 40 to 432")
 end
 
 -- Reset Position. movesTracker: whether that one is dragged too
@@ -1407,21 +1410,21 @@ for _, keepsPlacedMark in ipairs({ false, true }) do
   game.clickList() -- now it comes from the tracker, and stands beyond the history, which is open
   game.drag(game.GoblinHubGoldLoot, 900, 300)
   game.resetPlaces()
-  expectEqual("opened from the tracker" .. at, game.place(), "588 to 951, 257 to 649")
+  expectEqual("opened from the tracker" .. at, game.place(), "588 to 991, 257 to 649")
   game.openHistory()
   game.resetPlaces()
-  expectEqual("the history is closed" .. at, game.place(), "276 to 639, 257 to 649")
+  expectEqual("the history is closed" .. at, game.place(), "276 to 679, 257 to 649")
 
   game.drag(game.GoblinHubGoldLoot, 900, 300)
   game.clickList()
   game.resetPlaces()
   expectEqual("closed stays closed" .. at, game.isOpen(), false)
   game.clickList()
-  expectEqual("closed during the reset" .. at, game.place(), "276 to 639, 257 to 649")
+  expectEqual("closed during the reset" .. at, game.place(), "276 to 679, 257 to 649")
   game.drag(game.GoblinHubGoldLoot, 900, 300)
   game.type("") -- the window that it came from is closed
   game.resetPlaces()
-  expectEqual("the tracker is closed" .. at, game.place(), "16 to 379, 188 to 580")
+  expectEqual("the tracker is closed" .. at, game.place(), "16 to 419, 188 to 580")
 end
 
 -- "Text size of our windows": ours instead of the game's, at once, with the corner in place
@@ -1501,7 +1504,7 @@ for _, hasTSM in ipairs({ false, true }) do
   game.openHistory()
   expectEqual("no row is lit for the running session" .. at, game.litSaved(), "")
   game.press("Reset")
-  expectState("reset that saves" .. at, game, sums("6s", "8s 70c") .. "Westfall | 12/21/26 00:10:00 Anna", "", "", rows)
+  expectState("reset that saves" .. at, game, sums("6s", "8s 70c") .. "Westfall | 12/21/26 10 Min Anna", "", "", rows)
   expectEqual("the button after a reset that saves" .. at, game.button(), PRESSED_IN)
   expectEqual("the session that is shown" .. at, game.isLootOpen(1), true)
   expectEqual("its row in the open history" .. at, game.litSaved(), "Westfall")
@@ -1516,7 +1519,7 @@ for _, hasTSM in ipairs({ false, true }) do
   game.press("Reset")
   expectEqual("the button after a reset that saves nothing" .. at, game.button(), AT_REST)
   expectState("a saved session beside a new one" .. at, game,
-    sums("6s", "8s 70c") .. "Westfall | 12/21/26 00:10:00 Anna", "", "", rows)
+    sums("6s", "8s 70c") .. "Westfall | 12/21/26 10 Min Anna", "", "", rows)
   expectEqual("no line of it was drawn" .. at, (game.takeWork()), 0)
 
   -- From one to the other with the button and with rows of the history
@@ -1548,7 +1551,7 @@ end
 -- until the next Start.
 for _, hasTSM in ipairs({ false, true }) do
   local at = hasTSM and " with TSM" or ""
-  local SAVED_TOP = "6s | " .. (hasTSM and "Auction 8s 70c | " or "") .. "Westfall | 12/21/26 00:10:00 Anna"
+  local SAVED_TOP = "6s | " .. (hasTSM and "Auction 8s 70c | " or "") .. "Westfall | 12/21/26 10 Min Anna"
   local function play(seconds)
     local game = newGame({ hasTSM = hasTSM })
     game.press("Start")
@@ -1670,7 +1673,7 @@ do
   local game = openHistoryWith({ standIns.spendIn(newEntry({ isIncomplete = true, lines = { HOUR_AGO .. " 1000 s" } }),
     { "Deadmines", 1800, "party" }) })
   game.openSaved(1)
-  expectState("a dungeon", game, "10s | [dungeon] Deadmines | 12/21/26 00:30:00 Berta Incomplete", "", "",
+  expectState("a dungeon", game, "10s | [dungeon] Deadmines | 12/21/26 30 Min Berta Incomplete", "", "",
     "11:00:00 Coins, your share | 10s")
 end
 
@@ -1691,7 +1694,7 @@ for _, hasTSM in ipairs({ false, true }) do
     game.openHistory()
     game.openSaved(1)
     expectState("loot that no vendor buys" .. at, game, "0c | " .. (hasTSM and "Auction 60s | " or "")
-      .. "Westfall | 12/21/26 00:10:00 Anna" .. (isPriceMissing and " Incomplete" or ""), "", "",
+      .. "Westfall | 12/21/26 10 Min Anna" .. (isPriceMissing and " Incomplete" or ""), "", "",
       (isPriceMissing and "12:00:02 Loading... | --" .. (hasTSM and " | --" or "") .. "\n" or "")
       .. "12:00:01 Strange Dust x2 | No sell price" .. (hasTSM and " | 60s" or "")
       .. "\n12:00:00 Raptor Ear | No sell price" .. (hasTSM and " | No price" or ""))
@@ -1741,7 +1744,7 @@ for name, case in pairs({
     -- Without TSM nothing says a word about it, and there is one column.
     local rows = case.rows and (second and case.rows or case.rows:gsub("%-%- | %-%-", "--"))
     expectState(name .. (hasTSM and ", with TSM" or ""), game,
-      "10s | " .. (second and "Auction " .. second .. " | " or "") .. "Duskwood | 12/21/26 00:30:00 Berta", case[2],
+      "10s | " .. (second and "Auction " .. second .. " | " or "") .. "Duskwood | 12/21/26 30 Min Berta", case[2],
       (second or case[3] ~= SECOND_MISSED) and case[3] or "", rows or nil)
   end
 end
@@ -1752,10 +1755,10 @@ do
     { hasTSM = true, isOff = true })
   game.openSaved(1)
   expectEqual("another character without TSM", game.top() .. ", " .. game.heads() .. ", " .. game.rows(),
-    "10s | Duskwood | 12/21/26 00:30:00 Berta, Sell Price, 11:00:00 Coins | 10s")
+    "10s | Duskwood | 12/21/26 30 Min Berta, Sell Price, 11:00:00 Coins | 10s")
   game.switchTSM(true)
   expectEqual("the switch beside a saved session", game.top() .. ", " .. game.heads() .. ", " .. game.rows(),
-    "10s | Auction 15s | Duskwood | 12/21/26 00:30:00 Berta, Vendor | Auction, 11:00:00 Coins | 10s | 10s")
+    "10s | Auction 15s | Duskwood | 12/21/26 30 Min Berta, Vendor | Auction, 11:00:00 Coins | 10s | 10s")
 end
 
 -- TSM comes or goes while the list is open: both columns, the sums and the size follow at once.
@@ -1855,14 +1858,14 @@ do
 end
 
 -- "Pointing at Auction" in the list: the line on top from 6 left of the content to the end of the scroll bar, and the
--- head of the second column, 6 wider than that on both sides. All sizes as above: at 100% the columns are 315 and
--- 16 + 77 wide, at 200% 507 and 16 + 154, and the bar ends 18 behind them.
+-- head of the second column, 6 wider than that on both sides. All sizes as above: at 100% the columns are 355 and
+-- 16 + 77 wide, at 200% 567 and 16 + 154, and the bar ends 18 behind them.
 local ON_RIGHT, ON_LEFT = "TOPLEFT at TOPRIGHT 4 0 ", "TOPRIGHT at TOPLEFT -4 0 "
 for _, scale in ipairs({ 1, 2 }) do
   local at = ", Text Size " .. scale
-  local LINE, HEAD = "-6 54 432 16", "325 112 89 18" -- 408 - 77 - 6
-  if scale == 2 then LINE, HEAD = "-6 78 701 30", "517 172 166 28" end -- 677 - 154 - 6
-  local halfLine = scale == 1 and 432 / 2 or 701 / 2
+  local LINE, HEAD = "-6 54 472 16", "365 112 89 18" -- 448 - 77 - 6
+  if scale == 2 then LINE, HEAD = "-6 78 761 30", "577 172 166 28" end -- 737 - 154 - 6
+  local halfLine = scale == 1 and 472 / 2 or 761 / 2
 
   -- "In the list": the same tooltip at both, wherever the mouse is on them. hasHead: false in a list without a line
   local function expectAnswers(state, game, hasHead)
@@ -1891,9 +1894,10 @@ for _, scale in ipairs({ 1, 2 }) do
   end
 
   local game = open({ hasTSM = true, scale = scale, unloaded = { SILK } })
+  if scale == 2 then game.drag(game.GoblinHubGoldLoot, 100, 50) end -- so that the tooltip has room on its right
   expectAnswers("nothing looted", game)
   -- "Empty list": nothing answers where the head would be, until the first line brings it.
-  local headRight = (scale == 1 and 408 - 77 / 2 - 426 / 2 or 677 - 154 / 2 - 695 / 2)
+  local headRight = (scale == 1 and 448 - 77 / 2 - 466 / 2 or 737 - 154 / 2 - 755 / 2)
   local headDown = scale == 1 and 121 - 62 or 186 - 93
   game.moveTo("line", headRight, headDown)
   expectEqual("no head in an empty list" .. at, game.strips() .. game.tooltip(), "")
@@ -1936,13 +1940,13 @@ for _, scale in ipairs({ 1, 2 }) do
   expectEqual("the line comes under the mouse" .. at, game.strips() .. game.tooltip(), LINE .. ON_RIGHT .. AUCTION_HINT)
 end
 
-do -- "List at the right edge" and where else it hangs. The list is 456 wide. Each case: its left edge, the width of the
+do -- "List at the right edge" and where else it hangs. The list is 496 wide. Each case: its left edge, the width of the
   -- tooltip, and the place, nil for no room.
   local game = open({ hasTSM = true })
   game.lootCoins(500)
   for _, case in ipairs({
-    { 909, 200, ON_LEFT }, { 700, 205, ON_RIGHT }, { 700, 206, ON_LEFT }, { 700, 696, ON_LEFT }, { 700, 697 },
-    { 100, 805, ON_RIGHT }, { 100, 806 },
+    { 869, 200, ON_LEFT }, { 700, 165, ON_RIGHT }, { 700, 166, ON_LEFT }, { 700, 696, ON_LEFT }, { 700, 697 },
+    { 100, 765, ON_RIGHT }, { 100, 766 },
   }) do
     local left, width, place = unpack(case)
     game.drag(game.GoblinHubGoldLoot, left, 100)
@@ -1959,10 +1963,10 @@ do -- "List at the right edge" and where else it hangs. The list is 456 wide. Ea
   end
 end
 
-do -- "No room at all": the list is 725 wide at 200%, so 316 are free on both sides. The tooltip is taken as 432 by 238.
+do -- "No room at all": the list is 785 wide at 200%, so 286 are free on both sides. The tooltip is taken as 432 by 238.
   local game = open({ hasTSM = true, scale = 2 })
   game.lootCoins(500)
-  game.drag(game.GoblinHubGoldLoot, 320, 78)
+  game.drag(game.GoblinHubGoldLoot, 290, 78)
   game.sizeTooltip(432, 238)
   game.moveTo("head")
   expectEqual("no room at all", game.lookAtTooltip() .. " " .. game.tooltip(), "over " .. ON_RIGHT .. AUCTION_HINT)
@@ -1972,7 +1976,7 @@ end
 
 for _, part in ipairs({ "line", "head" }) do
   local at = ", " .. part
-  local LINE, HEAD = "-6 54 432 16", "325 112 89 18"
+  local LINE, HEAD = "-6 54 472 16", "365 112 89 18"
   local STRIP = part == "line" and LINE or HEAD
   local game = open({ hasTSM = true, unloaded = { SILK } })
   game.lootCoins(500)
@@ -2006,11 +2010,11 @@ for _, part in ipairs({ "line", "head" }) do
   expectStays("items without their price", STRIP, size)
   game.arrive(SILK)
   expectStays("their price", STRIP, size)
-  -- Both columns get wider for "123,456g 78s 90c", which has five letters of 7 more: 315 + 16 + 77 + 70 = 478.
+  -- Both columns get wider for "123,456g 78s 90c", which has five letters of 7 more: 355 + 16 + 77 + 70 = 518.
   ITEMS[11] = { name = "Shadowfang", quality = 4, price = 1234567890, bind = NONE }
   game.loot(11)
   expectEqual("a wide line" .. at, game.row(1), "12:00:00 Shadowfang | 123,456g 78s 90c | 123,456g 78s 90c")
-  local wider = part == "line" and "-6 54 502 16" or "360 112 124 18" -- 478 - 112 - 6
+  local wider = part == "line" and "-6 54 542 16" or "400 112 124 18" -- 518 - 112 - 6
   local widerSize = WIDTH + SECOND_COLUMN + 70 .. " " .. HEIGHT + SECOND_LINE
   expectStays("a wide line", wider, widerSize)
   game.updateTooltip()
@@ -2116,7 +2120,7 @@ do
   expectState("and loot after it", game, "4g 2s | Running | Started 12/21/26, 11:00:00", "", "",
     "12:00:00 Coins | 2s")
   game.press("Reset")
-  expectState("saved", game, "4g 2s | Westfall | 12/21/26 00:30:00 Anna", "", "", "12:00:00 Coins | 2s")
+  expectState("saved", game, "4g 2s | Westfall | 12/21/26 30 Min Anna", "", "", "12:00:00 Coins | 2s")
 end
 for _, startedAt in ipairs({ false, "text" }) do
   local game = newGame({ saved = pausedSession({ startedAt = startedAt }) })
@@ -2154,7 +2158,7 @@ do
   game.session().secondMissed = true
   game.pass(60)
   game.press("Reset")
-  expectState("two notes, still said in the history", game, "50g 15s 1c | Westfall | 12/21/26 00:01:00 Anna", "", CUT)
+  expectState("two notes, still said in the history", game, "50g 15s 1c | Westfall | 12/21/26 1 Min Anna", "", CUT)
 end
 
 -- New loot while the list is open: "Newest first, and nothing moves while reading"
@@ -2813,7 +2817,7 @@ for name, case in pairs({
   game.press("Reset")
   expectEqual("lists after " .. name, countLists(game), 20)
   -- The window draws anew too if the session that it shows has just lost its list.
-  expectState("it is shown, " .. name, game, ("10s %dc | Duskwood | 12/21/26 00:30:00 Berta"):format(lost), DROPPED, "")
+  expectState("it is shown, " .. name, game, ("10s %dc | Duskwood | 12/21/26 30 Min Berta"):format(lost), DROPPED, "")
   expectEqual("it is still the one, " .. name, game.isLootOpen(case.lost), true)
   game.askToDeleteSaved(case.lost)
   expectEqual("the question about it, " .. name, game.box.text:match("^[^\n]+"), "Delete this session?")

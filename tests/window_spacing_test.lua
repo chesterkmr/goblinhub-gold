@@ -26,6 +26,7 @@ local findAll, findWords, measure = spacing.findAll, spacing.findWords, spacing.
 --   enter(name): the character goes into this dungeon, or out of it for nil
 --   drawWords(pair, top, bottom, room, right): as ns.drawWords, in the field plain, a window with nothing else in it
 --   getMoneyString(copper): as the client writes it here
+--   placeAnew(width, height): on a screen of this size every open window of the three goes to its first place
 --   has24Hours: how the clock of the game is set, for a test to change before openLoot
 -- } and in the fields tracker, history and loot the three windows.
 -- isPlain: true for a game in which the tracker does not know its two notes about another dungeon
@@ -217,6 +218,11 @@ local function newGame(language, isPlain)
   game.plain = standIns.openPlain(ns, 2000, 600)
   function game.drawWords(...) ns.drawWords(game.plain, ...) end
   function game.getMoneyString(copper) return getMoneyString(copper, true) end
+  function game.placeAnew(width, height)
+    uiParent:SetSize(width, height)
+    game.plain:Hide()
+    ns.resetPlaces()
+  end
   return game
 end
 
@@ -623,7 +629,9 @@ local function playHistory(game, language)
       { newEntry(gold(99, 99, 99), "Thornwick", true, nil, DUNGEON) } },
     { "one session of 1,234,567 gold, with a dungeon",
       { newEntry(gold(1234567), "Grimhollow", true, nil, PLUS, VISIT) } },
-    { "two sessions", { newEntry(gold(8, 8), "Al", false, nil, OPEN), newEntry(1, "Thornwick", true, nil, DUNGEON) } },
+    { "two sessions, long in words", {
+      newEntry(gold(8, 8), "Al", false, 74 * 60, OPEN), newEntry(1, "Thornwick", true, 100 * 3600 - 1, DUNGEON),
+    } },
     { "four sessions", {
       newEntry(gold(1234), "Al", true, nil, PLUS, RAID_VISIT),
       newEntry(gold(88888, 88), "Grimhollow", false, nil, DUNGEON),
@@ -667,10 +675,10 @@ end
 -- heights without and with it. With coins in place of letters each column is wider, because "88 88 88" is: three coins
 -- of 17.75 instead of the letters of 7.5, 6.8 and 6.8, times 14 / 15, so 99.35 instead of 69.35, which is 30 more at
 -- 100% and 60 at 200%. The columns leave more room than the longest note needs. With 24 hours and letters at 200% that
--- is 89 + 10 + 20 + 6 + 225 + 12 + 139 + 48.
+-- is 89 + 10 + 20 + 6 + 285 + 12 + 139 + 48.
 local LOOT_SIZES = {
-  medium = { letters = { 361, 380, 447, 466 }, coins = { 391, 410, 507, 526 }, heights = { 392, 412 } },
-  gigantic = { letters = { 549, 588, 704, 743 }, coins = { 609, 648, 824, 863 }, heights = { 578, 612 } },
+  medium = { letters = { 401, 420, 487, 506 }, coins = { 431, 450, 547, 566 }, heights = { 392, 412 } },
+  gigantic = { letters = { 609, 648, 764, 803 }, coins = { 669, 708, 884, 923 }, heights = { 578, 612 } },
 }
 local EGG, PATTERN, UNKNOWN_ITEM = "item:1::::::::20:1491", "item:2::::::::20:1491", "item:3::::::::20:1491"
 local LOOTED_AT = 1797854400 -- 21 December 2026
@@ -828,6 +836,64 @@ for _, language in ipairs(spacing.LANGUAGES) do
       playHistory(game, language)
       playLoot(game, language)
     end
+  end
+end
+
+-- At the normal Text Size this name stands in its line as a whole. With a count behind it, it is cut.
+do
+  local NAME = "Knight's Breastplate of the Bear"
+  local game = newGame(setmetatable({ items = { NAME } }, { __index = spacing.LANGUAGES[1] }))
+  local session = newSession(3600, false, { items = 600 })
+  session.startedAt, session.lines = LOOTED_AT, { LOOTED_AT .. " 300 - 12 " .. EGG, LOOTED_AT .. " 300 - 1 " .. EGG }
+  game.playSession(session)
+  game.openLoot()
+  for index, fits in ipairs({ true, false }) do
+    local name = game.loot.list.getRows()[index].name
+    assert(name.text == NAME and (name:GetUnboundedStringWidthForText(NAME) <= name.width) == fits,
+      ("%s has %g in line %d"):format(NAME, name.width, index))
+  end
+end
+
+-- On a narrow screen of 1024 by 768 the list opens beside the tracker up to the Text Size in LARGEST_BESIDE. Above that
+-- it ends at the right edge of the screen and covers a part of the tracker, but never all of it. With the history
+-- between them it covers the last bit of that one. In the order of LOOT_SIZES.
+do
+  local BESIDE = { { 293, 724 }, { 293, 743 }, { 293, 840 }, { 293, 859 } } -- both edges at the normal Text Size
+  local LARGEST_BESIDE = { "huge", "huge", "large", "large" }
+  local game = newGame(spacing.LANGUAGES[1])
+  for index, edges in ipairs(BESIDE) do
+    game.switchTSM(index > 2)
+    game.has24Hours = index % 2 == 1
+    local isBeside = true
+    for _, size in ipairs(SIZES) do
+      game.setSize(size)
+      game.playSession(newSession(3600, false, { items = 888888 }))
+      game.openLoot()
+      game.placeAnew(1024, 768)
+      local name = ("the list in case %d at %s"):format(index, size)
+      local left, right, trackerRight = game.loot:GetLeft(), game.loot:GetRight(), game.tracker:GetRight()
+      if isBeside then
+        assert(left == trackerRight + 8 and right <= 1024, name .. " is not beside the tracker")
+      else
+        assert(right == 1024 and left >= game.tracker:GetLeft() + 85 and left < trackerRight, name .. " is elsewhere")
+      end
+      if size == "medium" then
+        assert(math.abs(left - edges[1]) <= 1 and math.abs(right - edges[2]) <= 1,
+          ("%s: %g to %g"):format(name, left, right))
+      end
+      isBeside = isBeside and size ~= LARGEST_BESIDE[index]
+    end
+  end
+
+  game.switchTSM(false)
+  game.setSize("medium")
+  game.playHistory({ newEntry(gold(8, 8), "Al", false, nil, { "Westfall", 3600 }) })
+  for index, covered in ipairs({ 4, 23 }) do
+    game.has24Hours = index == 1
+    game.openLoot()
+    game.placeAnew(1024, 768)
+    assert(game.loot:GetRight() == 1024 and math.abs(game.history:GetRight() - game.loot:GetLeft() - covered) <= 1,
+      ("the list covers %g of the history"):format(game.history:GetRight() - game.loot:GetLeft()))
   end
 end
 

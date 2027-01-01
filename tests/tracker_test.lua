@@ -147,7 +147,6 @@ local function newGame(saved, now, arrival, texts, prices)
     self.motion = isOfWords and "the words come" or game.amountIn(self.parent.parent)
   end
   function Own:SetTextColor(...) self.textColor = table.concat({ ... }, " ") end
-  function Own:SetDesaturated(isDesaturated) self.isDesaturated = isDesaturated end
   function Own:Stop() self.motion = nil end
   function Own:SetStatusBarColor(...) self.barColor = table.concat({ ... }, " ") end
 
@@ -480,6 +479,7 @@ local function newGame(saved, now, arrival, texts, prices)
 
   function game.clickArrow(word) standIns.clickArrow(window, word) end
   function game.clickPlay() standIns.clickPlay(window) end
+  function game.clickSmallReset() standIns.clickSmallReset(window) end
 
   -- The mouse on Reset. A disabled button does not notice that it comes.
   function game.pointAtReset()
@@ -518,13 +518,13 @@ local function newGame(saved, now, arrival, texts, prices)
   local moveMouse = standIns.newMouse()
   local pointer = standIns.newPointer(created, edgesOf, moveMouse)
   game.nextMouse = pointer.nextFrame -- what the mouse is on by now hears of it
-  -- part: "window", "X", "play", "list" for the button in front of Total, "minimap" for the button there, "line" or
-  -- "row" for what says "Auction" in the large form or, as standIns.clickArrow has it, the word of the arrow. Nothing:
-  -- away from all.
+  -- part: "window", "X", "play", "reset" for that of the small form, "list" for the button in front of Total, "minimap"
+  -- for the button there, "line" or "row" for what says "Auction" in the large form or, as standIns.clickArrow has it,
+  -- the word of the arrow. Nothing: away from all.
   function game.pointAt(part)
     if part == "line" or part == "row" then return game.moveTo(part) end
-    local parts = { window = window, X = window.closeButton, play = window.playButton, list = game.listButton(),
-      minimap = minimapButton }
+    local parts = { window = window, X = window.closeButton, play = window.playButton, reset = window.smallResetButton,
+      list = game.listButton(), minimap = minimapButton }
     pointer.leave()
     moveMouse(part and (parts[part] or window.sizeButton[part .. "Button"]))
   end
@@ -632,14 +632,16 @@ local function newGame(saved, now, arrival, texts, prices)
   function game.listButton() return listButton end
   -- Moves the mouse to a place of the window, where whatever lies on top hears of it. what: "word" or "sum" of the line
   -- below the number, "line" for its middle, "row" for that of the row below Total, "row name" or "row copper" in it,
-  -- "clock" or "Total". right, down: from the middle of that
+  -- "clock", "Total", "words" for those in the place of the number, or "small Reset". right, down: from the middle of
+  -- that
   function game.moveTo(what, right, down)
     if what == "room of the line" then -- also while the line is not there
       local _, _, top, bottom = edgesOf(secondLine)
       return pointer.move(window, right, (window:GetTop() + window:GetBottom() - top - bottom) / 2)
     end
     pointer.move(({ word = secondLine.name, sum = secondLine.sum, line = secondLine, row = secondRow, clock = clock,
-      ["row name"] = secondRow.name, ["row copper"] = secondRow.copper, Total = total.name })[what], right, down)
+      ["row name"] = secondRow.name, ["row copper"] = secondRow.copper, Total = total.name,
+      words = window.words.first, ["small Reset"] = window.smallResetButton })[what], right, down)
   end
   -- Whether a click or a drag where the mouse is goes to the window itself
   function game.reachesWindow() return pointer.find(true) == window end
@@ -838,7 +840,8 @@ local function newGame(saved, now, arrival, texts, prices)
     local places = { game.size() }
     for name, object in pairs({
       start = window.mainButton, reset = window.resetButton, history = buttonWith("History"), list = listButton,
-      play = window.playButton, X = window.closeButton, arrow = window.sizeButton, divider = window.divider,
+      play = window.playButton, ["small Reset"] = window.smallResetButton, X = window.closeButton,
+      arrow = window.sizeButton, divider = window.divider,
       bar = window.barBox, clock = window.clockBox, coins = coins, items = items, total = total, second = secondRow,
       ["icon of the coins"] = coins.icon, ["name of the coins"] = coins.name, ["line below Items"] = smallTextIn(items),
     }) do
@@ -1494,7 +1497,8 @@ do
 end
 
 -- "100 hours", in the moment when they are full. A digit is 14 wide at 200%, and "Paused" is so long here, 14 letters
--- of 9, that time and word decide the width: 8 x 14 + 2 x (8 + 126) = 380 before and 14 more afterwards.
+-- of 9, that time and word decide the width, with 8 on both sides of the word and the 23 of Reset:
+-- 8 x 14 + 2 x (8 + 126 + 8 + 23) = 442 before and 14 more afterwards.
 for _, isSmall in ipairs({ false, true }) do
   local at = isSmall and ", small" or ", large"
   local height = isSmall and " 122" or " 352"
@@ -1505,13 +1509,13 @@ for _, isSmall in ipairs({ false, true }) do
   game.drag(500, 600)
   if isSmall then game.clickArrow("Minimize") end
   game.wait(1)
-  expectEqual("99:59:59, size" .. at, game.size(), 32 + 380 .. height)
+  expectEqual("99:59:59, size" .. at, game.size(), 32 + 442 .. height)
   game.startDrag(500, 600)
   game.wait(1)
-  expectEqual("100 hours while the window is dragged, size" .. at, game.size(), 32 + 380 .. height)
+  expectEqual("100 hours while the window is dragged, size" .. at, game.size(), 32 + 442 .. height)
   game.GoblinHubGoldTracker.scripts.OnDragStop(game.GoblinHubGoldTracker)
   game.wait(1)
-  expectEqual("100 hours, size" .. at, game.size(), 32 + 394 .. height)
+  expectEqual("100 hours, size" .. at, game.size(), 32 + 456 .. height)
   expectEqual("100 hours, corner" .. at, game.corner(), "500 600")
   if not isSmall then game.clickArrow("Minimize") end
   game.clickPlay()
@@ -1520,9 +1524,9 @@ for _, isSmall in ipairs({ false, true }) do
   local _, timeRight = game.see("clock")
   assert(game.see("paused") - timeRight >= 8, "the time reaches Paused" .. at)
   local _, pausedRight = game.see("paused")
-  assert(pausedRight <= 18 + 394, "Paused stands out over the end" .. at)
+  assert(pausedRight + 8 <= 18 + 456 - 23, "Paused reaches Reset" .. at)
   game = newGame({ character = game.leave().character, scale = 2, hasCoins = true }, 1000, "login", texts)
-  expectEqual("100 hours, size after a login" .. at, game.size(), 32 + 394 .. " 122")
+  expectEqual("100 hours, size after a login" .. at, game.size(), 32 + 456 .. " 122")
 end
 
 -- In Chinese the small font is 15 high instead of 10. The window has two lines of it.
@@ -1603,10 +1607,10 @@ for _, scale in ipairs({ 1, 2 }) do
   game.clickArrow("Minimize")
   expectSmall("after Reset", "Session saved | 1g 80s | per hour | play")
 
-  -- The box of the title, arrow, X, the box of the clock, "Paused" and play button
+  -- The box of the title, arrow, X, the box of the clock, "Paused", play button and Reset
   expectEqual("places in the small form" .. at, places, scale == 1
-    and "58 1 142 0, 196 -3 28 28, 224 -3 28 28, 100 54 56 16, 164 56 36 12, 12 33 32 32"
-    or "58 1 252 0, 306 -3 28 28, 334 -3 28 28, 127 78 112 30, 247 84 54 18, 12 52 32 32")
+    and "58 1 142 0, 196 -3 28 28, 224 -3 28 28, 100 54 56 16, 164 56 36 12, 12 33 32 32, 215 37 24 24"
+    or "58 1 252 0, 306 -3 28 28, 334 -3 28 28, 127 78 112 30, 247 84 54 18, 12 52 32 32, 325 56 24 24")
 end
 
 do -- after login, with loot and with a price that is missing
@@ -1624,7 +1628,7 @@ do
   game.set("scale", 0.8)
   expectEqual("never lower than the corners of the frame need", game.GoblinHubGoldTracker.height, 80)
 end
-for letters, width in pairs({ [10] = 32 + 330, [20] = 32 + 112 + 2 * (8 + 180) }) do
+for letters, width in pairs({ [7] = 32 + 330, [20] = 32 + 112 + 2 * (8 + 180 + 8 + 23) }) do
   local game = newGame(nil, 1000, "login", { QUEUED_STATUS_SUSPENDED = ("x"):rep(letters) })
   game.type("")
   game.set("scale", 2)
@@ -3080,10 +3084,10 @@ end
 -- as in the test of the small form, with the time 16 or 30 lower, and the play button half of that.
 for _, case in ipairs({
   { scale = 1, large = SIZE_WITH_TSM, small = SMALL_SIZE_WITH_TSM, corner = "16 597", lines = "54 16, 198 24, 222 24",
-    places = "58 1 142 0, 196 -3 28 28, 224 -3 28 28, 100 70 56 16, 164 72 36 12, 12 41 32 32" },
+    places = "58 1 142 0, 196 -3 28 28, 224 -3 28 28, 100 70 56 16, 164 72 36 12, 12 41 32 32, 215 45 24 24" },
   { scale = 2, large = SIZE_WITH_TSM_AT_200, small = SMALL_SIZE_WITH_TSM_AT_200, corner = "16 659",
     lines = "78 30, 288 36, 324 36",
-    places = "58 1 302 0, 356 -3 28 28, 384 -3 28 28, 152 108 112 30, 272 114 54 18, 12 67 32 32" },
+    places = "58 1 302 0, 356 -3 28 28, 384 -3 28 28, 152 108 112 30, 272 114 54 18, 12 67 32 32, 375 71 24 24" },
 }) do
   local game = newGame({ scale = case.scale, market = sellAll, character = switchedOn() }, 1000, "login", nil,
     newPrices())
@@ -5346,6 +5350,120 @@ do
     .. "Coins: 50s (gold)\nItems: -- (gold)\n" .. white(ONLY_COINS))
 end
 
+-- Reset in the small form
+
+local RESET_HINT = "Reset\nEnds the session and saves it to the history. (gold)\n"
+  .. "Sessions under a minute or with nothing counted aren't saved. (gold)"
+
+-- It does what Reset in the large form does: the same entry, the same saved tables, the same sounds, the same words and
+-- rows afterwards, and the same in the list of loot. Also in a fight. With the history open it is in
+-- tests/history_test.lua.
+for name, session in pairs({
+  ["running, with an item that waits"] = { activeSeconds = 1200, runningSince = 7, coins = 12235, items = 21780,
+    waiting = { [SWORD] = 1 }, lines = { MONDAY .. " 12235" } },
+  ["paused"] = { activeSeconds = 1200, coins = 300, lines = { MONDAY .. " 300" } },
+  ["the first minute"] = { activeSeconds = 40, runningSince = 7, coins = 300, lines = { MONDAY .. " 300" } },
+  ["nothing looted"] = { activeSeconds = 1200, lines = {} },
+}) do
+  for _, hasList in ipairs({ false, true }) do
+    for _, isInFight in ipairs({ false, true }) do
+      local at = (", %s%s%s"):format(name, hasList and ", the list open" or "", isInFight and ", in a fight" or "")
+      local results = {}
+      for index, isSmall in ipairs({ false, true }) do
+        local saved = savedSession(session)
+        saved.character.session.startedAt, saved.character.session.zone = MONDAY, "Westfall"
+        saved.character.trackerTSM, saved.market = true, sellAll
+        local game = newGame(saved, 1000, "reload", nil, { [SWORD] = 100 })
+        if hasList then game.listButton().scripts.OnClick(game.listButton(), "LeftButton", false) end
+        game.options.isInFight = isInFight
+        if isSmall then game.clickArrow("Minimize") end
+        local sounds = #game.sounds
+        if isSmall then game.clickSmallReset() else game.press("Reset") end
+        local result = { table.concat(game.sounds, " ", sounds + 1), game.motion(), game.told(), #game.chat,
+          game.leftBehind(), tostring(game.GoblinHubGoldLoot:IsVisible()), game.GoblinHubGoldLoot.number.text or "",
+          tostring(game.GoblinHubGoldTracker.smallResetButton.isDisabled) }
+        if isSmall then
+          expectEqual("the small form stays small" .. at, game.savedWindow(), "isOpen true, isSmall true")
+          game.clickArrow("Maximize")
+        else
+          game.clickArrow("Minimize") -- so that both have saved the same about the window
+          game.clickArrow("Maximize")
+        end
+        for _, text in ipairs({ game.values(), game.words(), game.signs(), game.shown() }) do
+          table.insert(result, text)
+        end
+        table.insert(result, standIns.describe(game.leave()))
+        results[index] = table.concat(result, "\n")
+      end
+      expectEqual("Reset in the small form and in the large one" .. at, results[2], results[1])
+      expectEqual("its sound" .. at, results[1]:match("^[^\n]*"), "off")
+    end
+  end
+end
+
+do -- While it is there: one tooltip at a time, the click takes it away, and a second click does nothing.
+  local game = openSmall(farmed({ runningSince = 7 }), 1000, "reload")
+  local WINDOW_HINT = BELOW .. FARMED_LINES
+  game.moveTo("clock")
+  expectTooltip("the mouse on the small window", game, WINDOW_HINT)
+  game.moveTo("small Reset")
+  expectTooltip("then on Reset", game, BELOW .. RESET_HINT)
+  game.moveTo("clock")
+  expectTooltip("and back", game, WINDOW_HINT)
+  -- It takes the mouse, and with it a drag of the window, only where it is: 24 by 24.
+  for _, side in ipairs({ { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } }) do
+    for distance, isOnButton in pairs({ [11.9] = true, [12.1] = false }) do
+      game.moveTo("small Reset", side[1] * distance, side[2] * distance)
+      local at = (", %g right and %g down"):format(side[1] * distance, side[2] * distance)
+      expectEqual("whether a drag moves the window" .. at, game.reachesWindow(), not isOnButton)
+      expectTooltip("the tooltip" .. at, game, isOnButton and BELOW .. RESET_HINT or WINDOW_HINT)
+    end
+  end
+
+  game.moveTo("small Reset")
+  game.clickSmallReset()
+  expectEqual("the tooltip after the click", game.tooltip(), "")
+  game.updateTooltip()
+  game.nextMouse()
+  expectEqual("the tooltip a moment after the click", game.tooltip(), "")
+  expectEqual("whether it can be clicked once more", pcall(game.clickSmallReset), false)
+  expectEqual("what was saved", #game.savedHistory(), 1)
+  expectEqual("the window after the click", game.small(), "Session saved | 4g 82s | per hour | play")
+  game.moveTo("words")
+  expectTooltip("back on the window after the click", game, BELOW .. "Session saved\nTotal: 3g 40s 15c (gold)\n"
+    .. "Coins: 1g 22s 35c (gold)\nItems: 2g 17s 80c (gold)")
+  game.moveTo("small Reset")
+  expectTooltip("on the gray button", game, "")
+  expectEqual("the gray button still keeps the mouse from the window", game.reachesWindow(), false)
+
+  -- With Start it can be pressed again, also under the mouse. In the first minute nothing is saved.
+  game.clickPlay()
+  game.moveTo("clock")
+  game.moveTo("small Reset")
+  expectTooltip("on the button of the next session", game, BELOW .. RESET_HINT)
+  game.wait(40)
+  game.clickSmallReset()
+  expectEqual("by accident in the first minute", game.small(),
+    "Not saved | It was under one minute. | play")
+  expectEqual("nothing more was saved", #game.savedHistory(), 1)
+end
+
+-- "123:45:07" in every Text Size, paused: time, "Paused" and Reset beside each other. How near they may come is in
+-- tests/window_spacing_test.lua.
+for scale = 1, 2, 0.25 do
+  local saved = farmed({ activeSeconds = 123 * 3600 + 45 * 60 + 7 })
+  saved.scale = scale
+  local game = openSmall(saved, 1000, "login")
+  expectEqual("long hours at " .. scale, game.small(), "2s 74c | 123:45:07 | Paused | play")
+  local reset = game.GoblinHubGoldTracker.smallResetButton
+  local _, timeRight = game.see("clock")
+  local pausedLeft, pausedRight = game.see("paused")
+  assert(pausedLeft - timeRight >= 8, "the time reaches Paused at " .. scale)
+  assert(reset:GetLeft() - game.GoblinHubGoldTracker:GetLeft() - pausedRight >= 8, "Paused reaches Reset at " .. scale)
+  game.clickSmallReset()
+  expectEqual("long hours after Reset at " .. scale, game.told(), savedWith("2s 74c"))
+end
+
 -- Below the window, or above it if its middle is in the lower half of the screen, which is 900 high
 do
   local game = openSmall(farmed(), 1000, "login")
@@ -5364,7 +5482,7 @@ end
 local BESIDE_RIGHT, BESIDE_LEFT = "TOPLEFT at TOPRIGHT 4 0 ", "TOPRIGHT at TOPLEFT -4 0 "
 for parts, cases in pairs({
   -- 84 high, so with its upper edge at 492 it stands in the upper half, and at 491 in the lower one.
-  ["window play"] = {
+  ["window play reset"] = {
     { 600, 512, BELOW }, { 600, 513 }, -- 600 - 84 - 4. Above are 900 - 25 - 6 - 600 = 269
     { 492, 404, BELOW }, { 492, 405 }, -- 492 - 84 - 4
     { 491, 378, ABOVE }, { 491, 379, BELOW }, { 491, 403, BELOW }, { 491, 404 }, -- 869 - 491 and 491 - 88
@@ -5385,7 +5503,7 @@ for parts, cases in pairs({
     local saved = farmed()
     if parts == "line row" then saved.market, saved.character.trackerTSM = sellAll, true end
     local game = newGame(saved, 1000, "login")
-    if parts == "window play" then game.clickArrow("Minimize") end
+    if parts == "window play reset" then game.clickArrow("Minimize") end
     for _, case in ipairs(cases) do
       local top, height, place = unpack(case)
       -- Each: the left edge of the window, the width of the tooltip, and its place beside the window, nil for no room.
@@ -5401,7 +5519,7 @@ for parts, cases in pairs({
         game.sizeTooltip(width, height)
         game.pointAt(part)
         local expected = place or sidePlace
-        local isLow = top < ({ ["window play"] = 492, list = 577, ["line row"] = 597 })[parts]
+        local isLow = top < ({ ["window play reset"] = 492, list = 577, ["line row"] = 597 })[parts]
         -- Without room anywhere it hangs at the first place, and the client pushes it onto the screen.
         expectEqual("the place, " .. at, game.tooltip():match("^%u+ at %u+ %S+ %S+ "),
           expected or isLow and ABOVE or BELOW)
@@ -5717,7 +5835,7 @@ local ENDINGS = {
   ["hiding the interface"] = function(game) game.showInterface(false) end,
 }
 for _, place in ipairs({
-  "large X", "large Minimize", "small X", "small Maximize", "small play", "small window",
+  "large X", "large Minimize", "small X", "small Maximize", "small play", "small reset", "small window",
   "large line", "large row", -- what says "Auction"
 }) do
   local form, part = place:match("(%a+) (%a+)")

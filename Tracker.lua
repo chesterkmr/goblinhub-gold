@@ -726,7 +726,8 @@ end
 mainButton:SetScript("OnClick", startOrPause)
 tracker.playButton:SetScript("OnClick", startOrPause)
 
-resetButton:SetScript("OnClick", function()
+-- Both buttons for Reset, that of the large form and that of the small one
+local function reset()
   local entry, reason, finished = finish(GetTime())
   -- Numbers and not the session itself, so that nothing can change them any more.
   ns.keepEnd(tracker, entry and { entry = entry, coins = finished.coins, items = finished.items }
@@ -737,7 +738,9 @@ resetButton:SetScript("OnClick", function()
   ns.playWords(tracker)
   completeEntry(entry, finished)
   ns.followReset(entry)
-end)
+end
+resetButton:SetScript("OnClick", reset)
+tracker.smallResetButton:SetScript("OnClick", reset)
 
 -- After the player has deleted this entry from the history. If its amounts stand in the tracker, they go at once, and
 -- before its list does: an error in that window must not leave them there.

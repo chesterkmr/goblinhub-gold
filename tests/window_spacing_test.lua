@@ -573,6 +573,37 @@ local function playTracker(game, plain, language)
   game.hasPlayed = true
 end
 
+-- "Paused" has Reset beside it in the small form, whatever the time is, and the window is as wide as without it.
+-- times: in seconds. other: as spacing.expectNotWider takes it. most: how much wider it may be from 100 hours on
+-- Returns by how much it is wider at most.
+local LONG_TIMES = { 3600, 100 * 3600 - 1, 100 * 3600, 123 * 3600 + 45 * 60 + 7, 1000 * 3600 - 1 }
+local LONGEST_TIMES = { 1000 * 3600, unpack(LONG_TIMES) }
+local function playLongHours(game, times, other, most)
+  local parts, widest = spacing.describeTracker(game, game.tracker), 0
+  for _, hasTSM in ipairs({ false, true }) do
+    for _, of in ipairs({ game, other }) do of.switchTSM(hasTSM) end
+    for _, seconds in ipairs(times) do
+      for _, isRunning in ipairs({ true, false }) do
+        case.what = ("%d seconds, %s%s"):format(seconds, isRunning and "running" or "paused",
+          hasTSM and ", with TSM" or "")
+        for _, of in ipairs({ game, other }) do
+          of.playSession(newSession(seconds, isRunning, { coins = AMOUNTS[2] }))
+        end
+        for index, form in ipairs(FORMS) do
+          measure(game, game.tracker, parts, ("the %s gold tracker"):format(form))
+          widest = math.max(widest, spacing.expectNotWider(game.tracker, other.tracker,
+            seconds < 100 * 3600 and 0 or most))
+          for _, of in ipairs({ game, other }) do
+            standIns.clickArrow(of.tracker, index == 1 and "Minimize" or "Maximize")
+          end
+        end
+      end
+    end
+  end
+  for _, of in ipairs({ game, other }) do of.switchTSM(false) end
+  return widest
+end
+
 -- seconds: 1 hour if left out. zones: of the entry, as standIns.spendIn takes them
 local function newEntry(copper, character, isIncomplete, seconds, ...)
   return standIns.spendIn({
@@ -781,9 +812,10 @@ end
 
 for _, language in ipairs(spacing.LANGUAGES) do
   local game, plain = newGame(language), newGame(language, true)
+  local other = newGame(spacing.withPausedWord(language, "i"))
   for _, size in ipairs(SIZES) do
     for _, isColorblind in ipairs({ false, true }) do
-      for _, of in ipairs({ game, plain }) do
+      for _, of in ipairs({ game, plain, other }) do
         of.setColorblind(isColorblind)
         of.setSize(size)
       end
@@ -791,10 +823,26 @@ for _, language in ipairs(spacing.LANGUAGES) do
       spacing.case = case
       playWords(game)
       playTracker(game, plain, language)
+      playLongHours(game, LONGEST_TIMES, other, 0)
       playHistory(game, language)
       playLoot(game, language)
     end
   end
+end
+
+-- A word for "Paused" as long as in Korean: four letters as wide as high, and a blank. Only with such a word and only
+-- from 100 hours on the window gets wider, by 6 at most up to 1,000 hours.
+do
+  local game = newGame(spacing.withPausedWord(spacing.LANGUAGES[1], "WWW M"))
+  local other = newGame(spacing.withPausedWord(spacing.LANGUAGES[1], "i"))
+  local widest = 0
+  for _, size in ipairs(SIZES) do
+    for _, of in ipairs({ game, other }) do of.setSize(size) end
+    case = { language = "a long word for Paused", size = size, isColorblind = false }
+    spacing.case = case
+    widest = math.max(widest, playLongHours(game, LONG_TIMES, other, 6))
+  end
+  assert(widest > 0, "the long word is not long enough to matter")
 end
 
 spacing.expectNoFaults(wrongSizes)

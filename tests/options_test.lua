@@ -1284,6 +1284,8 @@ local IN_SMALL = {
     find = function(game) return game.GoblinHubGoldTracker.number end },
   { name = "the play button of the gold tracker", window = "GoblinHubGoldTracker",
     find = function(game) return game.GoblinHubGoldTracker.playButton end },
+  { name = "Reset in the small gold tracker", window = "GoblinHubGoldTracker",
+    find = function(game) return game.GoblinHubGoldTracker.smallResetButton end },
 }
 
 -- Opens the tracker with a session and the list of loot, neither over the other. top: the upper edge of the tracker

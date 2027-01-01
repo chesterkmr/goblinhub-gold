@@ -965,6 +965,23 @@ do
   expectEqual("started before others, lights up", game.flashes(), "Duskwood")
 end
 
+-- Reset in the small form of the tracker, with the history open: the new row comes and lights up in the same way.
+do
+  local results = {}
+  for index, isSmall in ipairs({ false, true }) do
+    local game = open(savedEntries())
+    if isSmall then
+      game.clickTrackerArrow("Minimize")
+      standIns.clickSmallReset(game.GoblinHubGoldTracker)
+    else
+      game.press("Reset")
+    end
+    results[index] = table.concat({ game.rows(), game.best(), game.flashes(), game.leftOut(), game.size() }, "\n")
+  end
+  assert(results[1]:find("^Duskwood"), "the new row is not the first one: " .. results[1])
+  expectEqual("the history after Reset in the small form", results[2], results[1])
+end
+
 do
   local game = open(savedEntries(), { activeSeconds = 41 })
   game.press("Reset")

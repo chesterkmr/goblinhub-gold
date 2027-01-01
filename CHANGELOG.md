@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.1.2-alpha
+
+After Reset, the tracker now shows what you've just saved: your gold per hour, and the amounts grayed out. The small window has a Reset button too, and you can clear your whole history at once.
+
+- These amounts stay until you press Start, delete that session, log in again or type `/reload`. While they're there, the small button in front of "Total" opens the loot list of that session. How long the session took and its auction value per hour are in the history.
+- Reset in the small window is the round arrow on the right, just below the X. Like the one in the large window, it doesn't ask first.
+- "Clear History" in the history window deletes the saved sessions of all your characters, with their loot lists. It asks first and says how many, but there's no way back. Your current session, your settings and the history of GoblinHub XP are kept.
+- Without a session, the tracker and the loot list say so in words instead of showing dashes, and so does an empty history.
+- The length of a saved session is now written as "42 Min" instead of a clock with seconds.
+- All windows are darker, so the chat behind them hardly shows through. Long item names in the loot list have more room.
+
+Coming from v0.1.1-alpha, `/reload` is enough.
+
+[How to install](https://github.com/chesterkmr/goblinhub-gold#install), and where to [report a problem](https://github.com/chesterkmr/goblinhub-gold#report-a-problem).
+
+Auction prices: Pricing data from TradeSkillMaster (https://tradeskillmaster.com). GoblinHub Gold is neither from TradeSkillMaster nor endorsed by it.
+
 ## v0.1.1-alpha
 
 Auction prices are off now until you turn them on. If you have TradeSkillMaster and want to keep seeing "Auction", type `/goblingold options` and tick "Auction prices", once for each character.
@@ -9,8 +26,6 @@ Auction prices are off now until you turn them on. If you have TradeSkillMaster 
 - Defaults in the options now turns auction prices off instead of on, for the character you're playing.
 
 Coming from v0.1.0-alpha, `/reload` is enough.
-
-[How to install](https://github.com/chesterkmr/goblinhub-gold#install), and where to [report a problem](https://github.com/chesterkmr/goblinhub-gold#report-a-problem).
 
 Auction prices: Pricing data from TradeSkillMaster (https://tradeskillmaster.com). GoblinHub Gold is neither from TradeSkillMaster nor endorsed by it.
 

@@ -18,10 +18,11 @@ Click the round button with the gold coins, at the upper left of your minimap, a
 - Only what you loot while a session is running counts. If you close the window, the session keeps running.
 - When you log out, the session is paused, and nothing counts until you press Resume after your next login. Until then the button at the minimap has a small pause sign.
 - Reset ends the session and saves it to the history. It doesn't ask first, and a session under one minute or with nothing counted isn't saved.
+- After Reset, the tracker shows the gold per hour of the session you've just saved, with its amounts grayed out. They stay until you press Start, delete that session, log in again or type `/reload`.
 - When you enter a dungeon or raid, a running session of at least one minute is saved the same way, and a new one starts. If it's the same dungeon as before, the session goes on instead, so press Reset and Start between two runs if you want them apart.
 - If the game crashes, everything since your last login or `/reload` is lost, including the sessions you saved in that time.
 
-If the window takes up too much room, click the arrow in its title bar. The small window has your gold per hour, how long the session has run, and a button to start and pause. Point at it to see the rest.
+If the window takes up too much room, click the arrow in its title bar. The small window has your gold per hour, how long the session has run, a button to start and pause, and a round arrow on the right for Reset. Reset doesn't ask first here either, and it's just below the X. Point at the window to see the rest.
 
 ## What counts
 
@@ -34,7 +35,7 @@ Only loot counts, and that includes herbs, ore and fish. Quest rewards, purchase
 
 ## The loot list
 
-The small button in front of "Total" in the large window opens the loot list of your session, with the newest loot at the top. For a saved session, click it in the history.
+The small button in front of "Total" in the large window opens the loot list of your session, with the newest loot at the top. After Reset it opens the list of the session you've just saved, as long as the tracker shows its amounts. For any other saved session, click it in the history.
 
 While your mouse is on the list or you've scrolled down, new loot waits so that nothing moves. "3 new" above the list tells you how much is waiting. Click it to jump back to the top.
 
@@ -43,6 +44,8 @@ Only your last 20 sessions keep their loot list, all characters together, and a 
 ## The history
 
 The History button in the large window shows the saved sessions of all your characters, each named after the place where you spent the most time. Click a session for its loot list. The red X that appears when you point at it deletes the session and its list, but asks you first.
+
+"Clear History" below the list deletes all saved sessions of all your characters, together with their loot lists. It asks you first and says how many, but there's no way back. Your current session, your settings and the history of GoblinHub XP are kept.
 
 At the top is your best session. It's picked by vendor price, even while auction prices are on. Short sessions count too, so a single lucky drop can put one there. Delete it if you don't want it.
 

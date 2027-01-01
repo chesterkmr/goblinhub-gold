@@ -61,6 +61,8 @@ local history = ns.createHistory({
   name = "GoblinHubGoldHistory",
   question = "GOBLINHUBGOLD_DELETE_SESSION",
   questionText = "%s, %s per hour",
+  clearQuestion = "GOBLINHUBGOLD_DELETE_ALL_SESSIONS",
+  noun = "gold",
   ask = function(entry)
     return entry.lines and "Delete this session and its loot list?" or "Delete this session?"
   end,

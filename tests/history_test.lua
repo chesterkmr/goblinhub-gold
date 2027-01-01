@@ -10,7 +10,7 @@ local strict = standIns.strict
 local toc = standIns.readToc()
 
 local SCREEN_WIDTH, SCREEN_HEIGHT = 1365, 768
-local SIZE = "304 372" -- of the window. Like all sizes and texts here it is written out and never read from the addon.
+local SIZE = "304 398" -- of the window. Like all sizes and texts here it is written out and never read from the addon.
 local LETTER_WIDTH = 0.5 -- of the height of the font
 
 -- Of the game's fonts at the normal Text Size
@@ -201,7 +201,7 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
     NineSliceUtil = { UpdateCornerCropping = doNothing },
   }
   for name, text in pairs(standIns.texts.English) do globals[name] = text end
-  local historyGlobals, box = standIns.newHistoryGlobals(createFrame, game)
+  local historyGlobals, box, boxes = standIns.newHistoryGlobals(createFrame, game)
   for name, value in pairs(historyGlobals) do globals[name] = value end
   for name, value in pairs(standIns.newOptionsGlobals(game, createFrame, uiParent)) do globals[name] = value end
   for name, value in pairs(standIns.newGoldGlobals()) do globals[name] = value end
@@ -251,6 +251,10 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
   end
 
   local window, tracker = game.GoblinHubGoldHistory, game.GoblinHubGoldTracker
+  standIns.addClearing(game, created, window, boxes)
+  function game.breakFunction(name) ns[name] = function() error("broken by the test") end end
+  -- Everything that is saved but the history itself
+  function game.saved() return standIns.describeOthers(globals.GoblinHubGoldDB, globals.GoblinHubGoldCharacterDB) end
 
   local function find(what, accepts)
     for _, object in ipairs(created) do
@@ -296,8 +300,11 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
     end)
     button.scripts.OnClick(button, "LeftButton", false)
   end
+  -- Closes every question or, without one, every window of the list: Blizzard_StaticPopup/StaticPopup.lua:846-861
   function game.escape()
-    if box.escape() then return end
+    local wasAsked = false
+    for _, asked in pairs(boxes) do wasAsked = asked.escape() or wasAsked end
+    if wasAsked then return end
     for _, name in ipairs(specialFrames) do
       if game[name]:IsShown() then game[name]:Hide() end
     end
@@ -571,6 +578,7 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
       expectOrder(what, lastRight, right)
     end
 
+    game.expectClearButton(name, #list.getRows() > 0, size or game.scale)
     local innerLeft, innerRight = window:GetLeft() + 18, window:GetRight() - 12
     expectOrder("number", innerLeft, window.number:GetLeft(), window.number:GetRight(), innerRight)
     local zoneOnTop = standIns.readZone(bestZone, created)
@@ -636,7 +644,7 @@ do
   game.expectFit("normal Text Size")
 
   game.set("scale", 2)
-  expectEqual("height at 200%", game.GoblinHubGoldHistory.height, 538)
+  expectEqual("height at 200%", game.GoblinHubGoldHistory.height, 574)
   -- The facts of Blackrock Depths are the widest part: day, length, character, sign and word, room for the X.
   local width = 80 + 16 + #"2 Hr 3 Min" * 10 + 16 + 100 + 16 + 12 + 3 + 100 + 24
   expectEqual("size of a row at 200%", game.rowLayout():match("^%S+ %S+ (%S+ %S+),"), 12 + width .. " 74")
@@ -652,7 +660,7 @@ do
   game.set("scale", 2)
   game.set("isColorblind", true)
   game.press("History")
-  expectEqual("height after a change while closed", game.GoblinHubGoldHistory.height, 538)
+  expectEqual("height after a change while closed", game.GoblinHubGoldHistory.height, 574)
   expectEqual("best session after a change while closed", game.best(), (BEST:gsub("200g", "200 gold")))
   game.expectFit("200% and colorblind mode")
 end
@@ -714,7 +722,7 @@ end
 do
   FONT_HEIGHTS.GameFontHighlightSmall = 15
   local game = open(savedEntries())
-  expectEqual("height with a higher small font", game.GoblinHubGoldHistory.height, 372 + 6 * 5)
+  expectEqual("height with a higher small font", game.GoblinHubGoldHistory.height, 398 + 6 * 5)
   FONT_HEIGHTS.GameFontHighlightSmall = 10
 end
 
@@ -827,7 +835,7 @@ for count = 1, 6 do
   expectEqual("size with " .. count, game.size(), SIZE)
   game.set("scale", 2)
   expectEqual("what is left out with " .. count .. " at 200%", game.leftOut(), expected)
-  expectEqual("size with " .. count .. " at 200%", game.size(), 48 + 256 .. " 538")
+  expectEqual("size with " .. count .. " at 200%", game.size(), 48 + 256 .. " 574")
 end
 
 -- At 200% the rows of the first four are 256 wide, those of the others wide enough for two lines.
@@ -954,7 +962,7 @@ local function measureAll(game, size)
   return table.concat({ game.size(), game.place(), game.layout(), game.rowLayout() }, ", ")
 end
 local AT_100, AT_200 = measureAll(openAt(1), 1), measureAll(openAt(2), 2)
-local SIZE_AT_200 = 48 + 467 .. " 538" -- the width of a row at 200% is from above
+local SIZE_AT_200 = 48 + 467 .. " 574" -- the width of a row at 200% is from above
 assert(AT_100:find(SIZE, 1, true) == 1 and AT_200:find(SIZE_AT_200, 1, true) == 1, "sizes at 100% and 200%")
 
 for name, case in pairs({
@@ -1078,45 +1086,45 @@ end
 do
   local game = open(savedEntries())
   local history, tracker = game.GoblinHubGoldHistory, game.GoblinHubGoldTracker
-  expectEqual("beside a tracker that was never dragged", game.place(), "276 to 580, 257 to 629")
+  expectEqual("beside a tracker that was never dragged", game.place(), "276 to 580, 257 to 655")
   expectEqual("raised window", game.raised, history)
   game.drag(tracker, 100, 50)
-  expectEqual("the history does not follow the tracker", game.place(), "276 to 580, 257 to 629")
+  expectEqual("the history does not follow the tracker", game.place(), "276 to 580, 257 to 655")
 
   -- Closed without a drag, so it still opens beside the tracker.
   game.press("History")
   game.drag(tracker, 1000, 500)
   game.press("History")
-  expectEqual("on the left, upper edges in line", game.place(), "688 to 992, 396 to 768")
+  expectEqual("on the left, upper edges in line", game.place(), "688 to 992, 370 to 768")
   game.close()
   game.drag(tracker, 100, 50)
   game.press("History")
-  expectEqual("beside the tracker again", game.place(), "360 to 664, 50 to 422")
+  expectEqual("beside the tracker again", game.place(), "360 to 664, 50 to 448")
 
   game.set("scale", 2)
-  expectEqual("the corner stays at 200%", game.place():match("^360 to %d+, 50 to 588$"), game.place())
+  expectEqual("the corner stays at 200%", game.place():match("^360 to %d+, 50 to 624$"), game.place())
   game.set("scale", 1)
 
   game.drag(history, 700, 100)
-  expectEqual("dragged", game.place(), "700 to 1004, 100 to 472")
+  expectEqual("dragged", game.place(), "700 to 1004, 100 to 498")
   game.set("scale", 2)
-  expectEqual("dragged, the corner stays at 200%", game.place():match("^700 to %d+, 100 to 638$"), game.place())
+  expectEqual("dragged, the corner stays at 200%", game.place():match("^700 to %d+, 100 to 674$"), game.place())
   game.set("scale", 1)
   game.press("History")
   game.drag(tracker, 16, 257)
   game.press("History")
-  expectEqual("opens where it was left", game.place(), "700 to 1004, 100 to 472")
+  expectEqual("opens where it was left", game.place(), "700 to 1004, 100 to 498")
 
   game.drag(history, 1061, 396)
-  expectEqual("in the corner of the screen", game.place(), "1061 to 1365, 396 to 768")
+  expectEqual("in the corner of the screen", game.place(), "1061 to 1365, 370 to 768")
   game.set("scale", 2)
-  expectEqual("stays on the screen at 200%", game.place():match("^%d+ to 1365, 230 to 768$"), game.place())
+  expectEqual("stays on the screen at 200%", game.place():match("^%d+ to 1365, 194 to 768$"), game.place())
 end
 
 do
   -- 100 letters: 48 + 600 + 16 + 14 + 8 + 21 wide
   local entries = { newEntry(21, ("x"):rep(100), 3600, "Anna", 10000) }
-  for name, case in pairs({ right = { 500, "658 to 1365, 100 to 472" }, left = { 620, "0 to 707, 100 to 472" } }) do
+  for name, case in pairs({ right = { 500, "658 to 1365, 100 to 498" }, left = { 620, "0 to 707, 100 to 498" } }) do
     local game = newGame(entries)
     game.drag(game.GoblinHubGoldTracker, case[1], 100)
     game.press("History")
@@ -1126,7 +1134,7 @@ do
   local game = newGame(savedEntries())
   game.drag(game.GoblinHubGoldTracker, (SCREEN_WIDTH - 252) / 2, 100)
   game.press("History")
-  expectEqual("as much room on both sides", game.place(), "816.5 to 1120.5, 100 to 472")
+  expectEqual("as much room on both sides", game.place(), "816.5 to 1120.5, 100 to 498")
 end
 
 do
@@ -1139,7 +1147,7 @@ do
   expectEqual("closed in the middle of a drag: moving", history.isMoving, false)
   game.set("scale", 2)
   game.press("History")
-  expectEqual("the corner stays where the drag has ended", game.place():match("^700 to %d+, 100 to 638$"), game.place())
+  expectEqual("the corner stays where the drag has ended", game.place():match("^700 to %d+, 100 to 674$"), game.place())
 end
 
 -- A window that was dragged opens where it was left. One that was not never counts as placed by the player.
@@ -1172,19 +1180,19 @@ local BAG, LARGE_BAGS = { 1177, 1355, 425, 683 }, { 968, 1355, 30, 683 }
 for name, case in pairs({
   ["1365 by 768"] = {
     bag = BAG, { 252, 254, "16 to 268, 257 to 511" }, { 252, 333, "276 to 528, 257 to 590" },
-    { 304, 372, "536 to 840, 257 to 629" },
+    { 304, 398, "536 to 840, 257 to 655" },
   },
   ["one of another height"] = { bag = BAG, { 252, 333, "16 to 268, 217.5 to 550.5" } },
   ["1920 by 1080"] = {
     screen = { 1920, 1080 }, bag = { 1732, 1910, 737, 995 },
     { 252, 254, "16 to 268, 413 to 667" }, { 252, 333, "276 to 528, 413 to 746" },
-    { 304, 372, "536 to 840, 413 to 785" },
+    { 304, 398, "536 to 840, 413 to 811" },
   },
   -- The third has no room: beyond the second it would begin at 718 and lie over the bags, and right of them the screen
   -- ends. So it ends 8 before them.
   ["200%"] = {
     bag = LARGE_BAGS, { 371, 352, "16 to 387, 208 to 560" }, { 315, 451, "395 to 710, 208 to 659" },
-    { 509, 538, "451 to 960, 208 to 746" },
+    { 509, 574, "451 to 960, 194 to 768" },
   },
   ["German at 200%"] = {
     bag = LARGE_BAGS, { 479, 352, "16 to 495, 208 to 560" }, { 439, 451, "503 to 942, 208 to 659" },
@@ -1213,18 +1221,18 @@ do
   local game = newGame(savedEntries())
   local tracker, plain = game.GoblinHubGoldTracker, game.openPlain(252, 333)
   game.press("History")
-  expectEqual("beyond the other window", game.place(), "536 to 840, 257 to 629")
+  expectEqual("beyond the other window", game.place(), "536 to 840, 257 to 655")
   expectEqual("raised beyond the other window", game.raised, game.GoblinHubGoldHistory)
   expectEqual("the tracker does not move", game.place(tracker), "16 to 268, 257 to 511")
   expectEqual("the other window does not move", game.place(plain), "276 to 528, 257 to 590")
   game.press("History")
   game.drag(plain, 400, 200)
   game.press("History")
-  expectEqual("beyond the other window, which was dragged", game.place(), "660 to 964, 200 to 572")
+  expectEqual("beyond the other window, which was dragged", game.place(), "660 to 964, 200 to 598")
   game.press("History")
   plain:Hide()
   game.press("History")
-  expectEqual("a hidden window is not in the way", game.place(), "276 to 580, 257 to 629")
+  expectEqual("a hidden window is not in the way", game.place(), "276 to 580, 257 to 655")
 end
 
 -- The tracker gets small while the history is open.
@@ -1236,7 +1244,7 @@ for name, close in pairs({
   local rows = game.rows()
   standIns.clickArrow(tracker, "Minimize")
   expectEqual("open after the tracker got small", game.isOpen(), true)
-  expectEqual("place after the tracker got small", game.place(), "276 to 580, 257 to 629")
+  expectEqual("place after the tracker got small", game.place(), "276 to 580, 257 to 655")
   expectEqual("rows after the tracker got small", game.rows(), rows)
   expectEqual("History in the small tracker works", pcall(game.press, "History"), false)
   close(game)
@@ -1248,7 +1256,7 @@ for name, close in pairs({
   standIns.clickArrow(tracker, "Minimize")
   standIns.clickArrow(tracker, "Maximize")
   expectEqual("button after small and large", game.button(), "Down")
-  expectEqual("place after small and large", game.place(), "276 to 580, 257 to 629")
+  expectEqual("place after small and large", game.place(), "276 to 580, 257 to 655")
 end
 
 do -- only the trackers have a small form
@@ -1264,7 +1272,7 @@ for _, scale in ipairs({ 1, 0.75 }) do
   game.drag(game.GoblinHubGoldTracker, 1000, 100)
   game.openBag(750, 928, 10, 658, scale)
   game.press("History")
-  expectEqual("left of the tracker and a bag" .. at, game.place(), "438 to 742, 100 to 472")
+  expectEqual("left of the tracker and a bag" .. at, game.place(), "438 to 742, 100 to 498")
 end
 
 do
@@ -1273,39 +1281,39 @@ do
   local plain = game.openPlain(252, 333)
   expectEqual("the other window at the left edge", game.place(plain), "16 to 268, 217.5 to 550.5")
   game.press("History")
-  expectEqual("no room between the tracker and the left edge", game.place(), "0 to 304, 217.5 to 589.5")
+  expectEqual("no room between the tracker and the left edge", game.place(), "0 to 304, 217.5 to 615.5")
 end
 
 -- tracker, plain: where the tracker and another window, of 252 by 333, were dragged to, if they were.
 for name, case in pairs({
-  ["a bag on the way"] = { bag = { 300, 478, 400, 658 }, place = "486 to 790, 257 to 629" },
-  ["a bag below the history"] = { bag = { 300, 478, 629, 768 }, place = "276 to 580, 257 to 629" },
-  ["a bag above the history"] = { bag = { 300, 478, 0, 257 }, place = "276 to 580, 257 to 629" },
-  ["a bag below a hidden frame"] = { bag = { 300, 478, 400, 658, 1, true }, place = "276 to 580, 257 to 629" },
-  ["a bag without a place"] = { bag = {}, place = "276 to 580, 257 to 629" },
+  ["a bag on the way"] = { bag = { 300, 478, 400, 658 }, place = "486 to 790, 257 to 655" },
+  ["a bag below the history"] = { bag = { 300, 478, 655, 768 }, place = "276 to 580, 257 to 655" },
+  ["a bag above the history"] = { bag = { 300, 478, 0, 257 }, place = "276 to 580, 257 to 655" },
+  ["a bag below a hidden frame"] = { bag = { 300, 478, 400, 658, 1, true }, place = "276 to 580, 257 to 655" },
+  ["a bag without a place"] = { bag = {}, place = "276 to 580, 257 to 655" },
   ["the other side is free"] = {
-    tracker = { 700, 257 }, bag = { 300, 478, 400, 658 }, place = "960 to 1264, 257 to 629",
+    tracker = { 700, 257 }, bag = { 300, 478, 400, 658 }, place = "960 to 1264, 257 to 655",
   },
   ["a bag on the left and no room on the right"] = {
-    tracker = { 900, 257 }, bag = { 300, 778, 400, 658 }, place = "1061 to 1365, 257 to 629",
+    tracker = { 900, 257 }, bag = { 300, 778, 400, 658 }, place = "1061 to 1365, 257 to 655",
   },
   ["a bag that is touched only because the screen ends"] = {
-    tracker = { 16, 500 }, bag = { 300, 478, 400, 490 }, place = "486 to 790, 396 to 768",
+    tracker = { 16, 500 }, bag = { 300, 478, 400, 490 }, place = "486 to 790, 370 to 768",
   },
   ["a tracker that hangs below the screen, and a bag"] = {
-    tracker = { 16, 600 }, bag = { 300, 478, 300, 450 }, place = "486 to 790, 396 to 768",
+    tracker = { 16, 600 }, bag = { 300, 478, 300, 450 }, place = "486 to 790, 370 to 768",
   },
   ["a tracker that hangs above the screen, and a bag"] = {
-    tracker = { 16, -50 }, bag = { 300, 478, 330, 500 }, place = "486 to 790, 0 to 372",
+    tracker = { 16, -50 }, bag = { 300, 478, 330, 500 }, place = "486 to 790, 0 to 398",
   },
   ["another window and a bag at once"] = {
-    plain = { 400, 200 }, bag = { 300, 700, 400, 658 }, place = "708 to 1012, 200 to 572",
+    plain = { 400, 200 }, bag = { 300, 700, 400, 658 }, place = "708 to 1012, 200 to 598",
   },
   ["no room behind a bag and another window"] = {
-    plain = { 900, 178 }, bag = { 500, 678, 400, 658 }, place = "188 to 492, 257 to 629",
+    plain = { 900, 178 }, bag = { 500, 678, 400, 658 }, place = "188 to 492, 257 to 655",
   },
   ["no room, and a bag near the right edge"] = {
-    tracker = { 500, 257 }, plain = { 900, 178 }, bag = { 1070, 1150, 400, 658 }, place = "758 to 1062, 178 to 550",
+    tracker = { 500, 257 }, plain = { 900, 178 }, bag = { 1070, 1150, 400, 658 }, place = "758 to 1062, 178 to 576",
   },
 }) do
   local game = newGame(savedEntries())
@@ -1332,7 +1340,7 @@ do
   game.drag(game.GoblinHubGoldHistory, 300, 20)
   game.resetPlaces()
   for name, place in pairs({
-    GoblinHubGoldTracker = "808 to 1060, 257 to 511", GoblinHubGoldHistory = "1061 to 1365, 257 to 629",
+    GoblinHubGoldTracker = "808 to 1060, 257 to 511", GoblinHubGoldHistory = "1061 to 1365, 257 to 655",
   }) do
     expectEqual("never dragged beside a wide bag, " .. name, fresh.place(fresh[name]), place)
     expectEqual("reset beside a wide bag, " .. name, game.place(game[name]), place)
@@ -1609,7 +1617,7 @@ for name, case in pairs({
     -- Name, sign with its gap, both coins, 16 before the larger one and 8 before the smaller one
     local width = (#case[3] * 6 + 21 + (#case[2] + #"88c") * 7) * scale + 16 + 8
     local at = (" with the longest name in %s, Text Size %d"):format(name, scale)
-    expectEqual("size" .. at, game.size(), 48 + math.max(256, width) .. (scale == 1 and " 372" or " 538"))
+    expectEqual("size" .. at, game.size(), 48 + math.max(256, width) .. (scale == 1 and " 398" or " 574"))
     game.scroll(2)
     expectEqual("height of a row" .. at, game.rowLayout():match("^%S+ %S+ %S+ (%S+),"), scale == 1 and "50" or "74")
     game.expectFit("the longest name in " .. name, scale)
@@ -1618,7 +1626,7 @@ end
 do -- "Longest names and largest text": all in one list
   local game = open(longest, nil, nil, 2)
   local widest = (#"Contraforte de Eira dos Montes +" * 6 + 21 + (#"1,234g" + #"88c") * 7) * 2 + 16 + 8
-  expectEqual("size with all of the longest names", game.size(), 48 + widest .. " 538")
+  expectEqual("size with all of the longest names", game.size(), 48 + widest .. " 574")
   expectEqual("how many names", select(2, game.names():gsub("%[%a+%]", "")), 3)
   game.expectFit("all of the longest names")
 end
@@ -1896,7 +1904,9 @@ do
   game.point(2)
   expectEqual("the tooltip after the list has closed", game.tooltip(), CLICK)
 
-  -- Both are dragged. Each case: left and upper edge of the list and of the history, which is 304 by 372.
+  -- Both are dragged, on a screen that is 32 higher, or one would not fit below the other. Each case: left and upper
+  -- edge of the list and of the history, which is 304 by 398.
+  game.setScreen(SCREEN_WIDTH, SCREEN_HEIGHT + 32)
   game.point(1)
   game.click()
   for name, case in pairs({
@@ -1905,7 +1915,7 @@ do
     ["over the right half of the history"] = { 400, 50, 276, 100, ON_LEFT },
     ["on the left"] = { 0, 50, 600, 100, "" },
     ["over the left half of the history"] = { 300, 50, 600, 100, "" },
-    ["below the history"] = { 300, 376, 276, 0, "" },
+    ["below the history"] = { 300, 402, 276, 0, "" },
     ["above the history"] = { 300, 0, 276, 396, "" },
   }) do
     game.drag(loot, case[1], case[2])
@@ -2329,6 +2339,219 @@ for _, form in ipairs({ "large", "small", "closed" }) do
     game.box.press("Delete")
     expectTold("after one more was deleted", NO_SESSION)
   end
+end
+
+-- Deleting all of them at once
+
+local ALL_CHARACTERS = "They are from all your characters"
+local NO_WAY_BACK = "You can't undo this."
+local function expectQuestion(name, game, first, second)
+  expectEqual(name, game.clearBox.isOpen and game.clearBox.text, first .. "\n\n" .. second)
+end
+-- Whether the history holds exactly these tables, in this order
+local function expectSaved(name, entries, expected)
+  expectEqual(name .. ", how many are saved", #entries, #expected)
+  for place, entry in ipairs(expected) do
+    assert(entries[place] == entry, ("%s: another one at place %d"):format(name, place))
+  end
+end
+
+-- What the question says. Each case: how many are saved, which of them have a list of their loot, and the text
+for name, case in pairs({
+  ["several with lists"] = { 37, { 1, 2, 37 }, "Delete all 37 sessions in your gold history?",
+    ALL_CHARACTERS .. ", and their loot lists go too. " .. NO_WAY_BACK },
+  ["two, and only the oldest has a list"] = { 2, { 2 }, "Delete all 2 sessions in your gold history?",
+    ALL_CHARACTERS .. ", and their loot lists go too. " .. NO_WAY_BACK },
+  ["several without a list"] = { 3, {}, "Delete all 3 sessions in your gold history?",
+    ALL_CHARACTERS .. ". " .. NO_WAY_BACK },
+  ["the only one, with a list"] = { 1, { 1 }, "Delete the only session in your gold history?",
+    "Its loot list goes too. " .. NO_WAY_BACK },
+  ["the only one, without a list"] = { 1, {}, "Delete the only session in your gold history?", NO_WAY_BACK },
+  ["just under a thousand"] = { 999, {}, "Delete all 999 sessions in your gold history?",
+    ALL_CHARACTERS .. ". " .. NO_WAY_BACK },
+  ["a thousand"] = { 1000, {}, "Delete all 1,000 sessions in your gold history?",
+    ALL_CHARACTERS .. ". " .. NO_WAY_BACK },
+}) do
+  local entries = repeated(case[1], 21, "Westfall", 3600, "Anna", 10000)
+  for _, entry in ipairs(entries) do entry.isDropped = true end
+  for _, place in ipairs(case[2]) do
+    entries[place].lines, entries[place].isDropped = { entries[place].startedAt .. " 10000" }, nil
+  end
+  local game = open(entries)
+  game.options.isInFight = name == "several with lists" -- which makes no difference
+  game.askToClear()
+  expectQuestion("the question, " .. name, game, case[3], case[4])
+  expectEqual("how many are saved while it asks, " .. name, #entries, case[1])
+  game.clearBox.press("Delete")
+  expectEqual("what is left, " .. name, next(entries), nil)
+  expectEqual("the window, " .. name, game.best(), NO_BEST)
+  expectEqual("the size, " .. name, game.size(), SIZE)
+  game.expectFit("cleared, " .. name)
+end
+
+do
+  local entries = threeEntries()
+  local game = open(entries)
+  local before = game.saved()
+  game.takeSounds()
+  game.clearButton.scripts.OnEnter(game.clearButton, true)
+  expectEqual("the tooltip of the button", game.tooltip(), "ANCHOR_BOTTOMRIGHT Deletes every saved gold session of all "
+    .. "your characters.\nAsks first. Your current session and your settings are kept. (gold)")
+  game.askToClear()
+  expectEqual("the tooltip after the click", game.tooltip(), "")
+  expectEqual("no session went", zonesIn(entries), "Felwood, Westfall, Tanaris")
+  local question = game.clearBox.question
+  expectEqual("how the question behaves", standIns.listFields({
+    button1 = question.button1, button2 = question.button2, timeout = question.timeout, whileDead = question.whileDead,
+    hideOnEscape = question.hideOnEscape, showAlert = question.showAlert,
+    enter = tostring(question.enterClicksFirstButton), cover = tostring(question.fullScreenCover),
+  }), "button1 Delete, button2 Cancel, cover nil, enter nil, hideOnEscape true, showAlert true, timeout 0, "
+    .. "whileDead true")
+  game.clearBox.press("Delete")
+  expectEqual("the question after Delete", game.clearBox.isOpen, false)
+  expectEqual("the button after Delete", game.clearButton:IsVisible(), false)
+  expectEqual("no sound of ours", game.takeSounds(), "")
+  expectEqual("what else is saved", game.saved(), before)
+
+  -- The same answer again, and the next login
+  game.press("Reset")
+  expectEqual("the next session is saved", zonesIn(entries), "Duskwood")
+  question.OnAccept(game.clearBox, game.clearBox.data)
+  expectEqual("the same answer again", zonesIn(entries), "Duskwood")
+  game = open(entries)
+  expectEqual("after the next login", game.zones(), "Duskwood")
+  game.clear()
+  game = open(entries)
+  expectEqual("cleared, and after the next login", game.best(), NO_BEST)
+end
+
+-- Nothing goes without "Delete".
+for way, leave in pairs({
+  Cancel = function(game) game.clearBox.press("Cancel") end,
+  Escape = function(game) game.escape() end,
+  X = function(game) game.close() end,
+  History = function(game) game.press("History") end,
+  ["losing control"] = function(game) game.GoblinHubGoldHistory:Hide() end,
+  ["hiding the interface"] = function(game) game.showInterface(false) end,
+}) do
+  local entries = threeEntries()
+  local expected = { unpack(entries) }
+  local fields = standIns.describe(entries)
+  local game = open(entries)
+  local before = game.saved()
+  game.askToClear()
+  leave(game)
+  expectEqual("the question after " .. way, game.clearBox.isOpen, false)
+  expectEqual("the history after " .. way, game.isOpen(), way == "Cancel" or way == "Escape")
+  expectSaved("after " .. way, entries, expected)
+  expectEqual("the sessions after " .. way, standIns.describe(entries), fields)
+  expectEqual("what else is saved after " .. way, game.saved(), before)
+end
+
+-- What is saved while it asks stays, and so does what has gone by itself. isAnew: whether the player asks once more
+for _, isAnew in ipairs({ false, true }) do
+  local at = isAnew and ", asked anew" or ""
+  local entries = threeEntries()
+  local game = open(entries)
+  game.askToClear()
+  game.press("Reset")
+  local new = entries[1]
+  expectEqual("saved while it asks" .. at, game.zones(), "Duskwood, Felwood, Westfall, Tanaris")
+  expectQuestion("the question does not change" .. at, game, "Delete all 3 sessions in your gold history?",
+    ALL_CHARACTERS .. ". " .. NO_WAY_BACK)
+  if isAnew then
+    game.askToClear()
+    expectQuestion("the question counts anew", game, "Delete all 4 sessions in your gold history?",
+      ALL_CHARACTERS .. (new.lines and ", and their loot lists go too. " or ". ") .. NO_WAY_BACK)
+  end
+  game.clearBox.press("Delete")
+  expectSaved("what is left" .. at, entries, isAnew and {} or { new })
+  expectEqual("the window after it" .. at, game.best(), isAnew and NO_BEST or "3g | " .. ONLY_ONE)
+  expectEqual("the tracker after it" .. at, game.told(), isAnew and NO_SESSION or RESET .. " | soft")
+  game.expectFit("after it" .. at)
+end
+
+do -- The running session is saved at the door of a dungeon while it asks.
+  local entries = threeEntries()
+  local game = open(entries, { zones = { { name = "Duskwood", seconds = 1800 } } })
+  game.press("Resume")
+  game.askToClear()
+  game.enter("Wailing Caverns")
+  expectEqual("saved at the door", game.zones(), "Duskwood, Felwood, Westfall, Tanaris")
+  local before = game.saved()
+  game.clearBox.press("Delete")
+  expectEqual("what was saved at the door stays", zonesIn(entries), "Duskwood")
+  expectEqual("the new session goes on", game.saved(), before)
+  expectEqual("its note stays", game.note(), "Your last session was saved.")
+end
+
+do -- One that was counted is gone already, and another one with the same values has come.
+  local entries = repeated(3, 21, "Westfall", 3600, "Anna", 10000)
+  local game = open(entries)
+  game.askToClear()
+  table.remove(entries, 2)
+  local twin = newEntry(21, "Westfall", 3600, "Anna", 10000)
+  table.insert(entries, 1, twin)
+  game.clearBox.press("Delete")
+  expectSaved("one with the same values", entries, { twin })
+end
+
+do -- Never two questions at once. Each closes the other and deletes nothing by that.
+  local entries = threeEntries()
+  local game = open(entries)
+  game.askToClear()
+  game.askToDelete(2)
+  expectEqual("the question about one closes the other", game.clearBox.isOpen, false)
+  game.box.press("Delete")
+  expectEqual("only that one goes", zonesIn(entries), "Felwood, Tanaris")
+  game.askToDelete(1)
+  game.askToClear()
+  expectEqual("the question about all closes the other", game.box.isOpen, false)
+  game.clearBox.press("Cancel")
+  expectEqual("no question is left", game.box.isOpen or game.clearBox.isOpen, false)
+  expectEqual("nothing goes", zonesIn(entries), "Felwood, Tanaris")
+end
+
+do -- The list is scrolled to its end, and begins at its top with what came meanwhile.
+  local entries = repeated(200, 21, "Westfall", 3600, "Anna", 10000)
+  local game = open(entries, { zone = "Zone 1" })
+  game.scroll(195)
+  game.askToClear()
+  game.press("Reset")
+  game.scroll(195)
+  game.expectFit("the button while the player scrolls")
+  game.clearBox.press("Delete")
+  expectEqual("the only row", game.rows(), "Zone 1 | 3g |  | 12/24/26 30 Min Anna | gold 100%")
+  expectEqual("the list is at its top", game.distance(), 0)
+  game.expectFit("after scrolling and clearing")
+end
+
+do -- So many that unpack would raise an error
+  local entries = repeated(12345, 21, "Westfall", 3600, "Anna", 10000)
+  local game = open(entries)
+  game.askToClear()
+  expectQuestion("very many", game, "Delete all 12,345 sessions in your gold history?",
+    ALL_CHARACTERS .. ". " .. NO_WAY_BACK)
+  game.clearBox.press("Delete")
+  expectEqual("very many, what is left", next(entries), nil)
+  expectEqual("very many, the window", game.best(), NO_BEST)
+end
+
+-- An error in another window: the history shows what is saved all the same, after a deletion of one and of all.
+for _, name in ipairs({ "closeLoot", "forgetEnd" }) do
+  local entries = threeEntries()
+  local game = open(entries)
+  game.press("Reset")
+  game.breakFunction(name)
+  game.askToDelete(2)
+  expectEqual("one goes with an error in " .. name, pcall(game.box.press, "Delete"), false)
+  expectEqual("what is saved after an error in " .. name, zonesIn(entries), "Duskwood, Westfall, Tanaris")
+  expectEqual("what the rows say after an error in " .. name, game.zones(), "Duskwood, Westfall, Tanaris")
+  game.askToClear()
+  expectEqual("all go with an error in " .. name, pcall(game.clearBox.press, "Delete"), false)
+  expectEqual("nothing is saved after an error in " .. name, #entries, 0)
+  expectEqual("the window after an error in " .. name, game.best(), NO_BEST)
+  expectEqual("the button after an error in " .. name, game.clearButton:IsVisible(), false)
 end
 
 -- The place in the list. The deleted entry is the widest one, so the window gets narrower too.

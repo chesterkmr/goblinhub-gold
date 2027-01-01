@@ -649,6 +649,13 @@ local function playHistory(game, language)
     } },
     { "one session of 8 gold 8 silver", { newEntry(gold(8, 8), "Al", false, nil, OPEN) } },
   }
+  local five, twelve = {}, {}
+  for index = 1, 12 do
+    twelve[index] = newEntry(gold(88, 88), "Thornwick", index % 2 == 0, nil, index % 3 == 0 and DUNGEON or OPEN)
+    five[index] = index <= 5 and twelve[index] or nil
+  end
+  table.insert(lists, { "five sessions", five })
+  table.insert(lists, { "twelve sessions", twelve })
   local window, name = game.history, "the gold history"
   local parts, objects
   for _, list in ipairs(lists) do
@@ -660,6 +667,7 @@ local function playHistory(game, language)
     local hasScrollBar = #list[2] > 5
     case.what = list[1]
     measure(game, window, parts, name, hasScrollBar)
+    spacing.expectFoot(window, parts, #list[2])
     for index, row in ipairs(parts.list.getRows()) do
       row.scripts.OnEnter(row)
       case.what = ("%s, pointing at row %d"):format(list[1], index)

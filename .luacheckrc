@@ -24,6 +24,7 @@ read_globals = {
   "BaseScrollBoxEvents",
   "BATTLE_PET_SOURCE_3",
   "BATTLEGROUND",
+  "BreakUpLargeNumbers",
   "C_AddOns",
   "C_Item",
   "C_Timer",

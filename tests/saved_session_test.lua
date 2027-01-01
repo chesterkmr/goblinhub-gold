@@ -237,7 +237,7 @@ add("the cleared history", function(play) return play.hasHistory and #play.game.
   for _, entry in ipairs(entries) do lose(play, entry) end
 end)
 
-add("another dungeon", always, function(play)
+add("the door of a dungeon", always, function(play)
   local game = play.game
   play.dungeon = play.dungeon == STRATHOLME and SCHOLOMANCE or STRATHOLME
   local session, count = game.session(), #game.history()
@@ -280,7 +280,7 @@ add("loot", always, function(play)
   play.game.lootCoins(play.coins)
   play.game.loot(SWORD, 2)
 end, true)
-add("a price that comes late", always, function(play)
+add("loot whose price comes late", always, function(play)
   local game = play.game
   game.unloaded[CROWN] = true
   game.loot(CROWN)
@@ -352,7 +352,7 @@ add("colorblind mode", always, function(play) -- there and back, so that the amo
     play.game.trigger(nil, "colorblindMode")
   end
 end)
-add("auction prices", always, function(play)
+add("the switch for auction prices", always, function(play)
   play.hasAuction = not play.hasAuction
   play.game.switchTSM(play.hasAuction)
 end)

@@ -943,7 +943,7 @@ do
   game.type("")
   expectResting("no session", game, NO_SESSION)
   expectEqual("no session, motion", game.motion(), "")
-  expectEqual("no session, bar", game.bar(), "")
+  expectEqual("the bar without a session", game.bar(), "")
 
   game.press("Start")
   expect("start", game, "First minute | 00:00:00 | 0c | 0c | 0c", FIRST_MINUTE .. " | Sell Price | Pause", "light")
@@ -2673,7 +2673,7 @@ for name, finish in pairs({
   end
 end
 
-do -- the 101st session: the oldest one loses its items and nothing else
+do -- one more than 100 is saved: the oldest one loses its items and nothing else
   local history = {}
   for index = 1, 100 do
     history[index] = {
@@ -2688,11 +2688,11 @@ do -- the 101st session: the oldest one loses its items and nothing else
   game.lootItem(CLOTH)
   game.pass(60)
   game.press("Reset")
-  expectEqual("the 101st session, history", game.history(), TUESDAY .. " Duskwood Anna 60 13, " .. before)
-  expectSums("the 101st session", game.entry(1), "item:2589 1 13 0 1", "1 13")
-  expectSums("the 101st session, the 100th one", game.entry(100), "item:1 3 60 0 1", "3 60")
-  expectSums("the 101st session, the oldest one", game.entry(101), "none", "3 60")
-  expectEqual("the 101st session, coins of the oldest one",
+  expectEqual("one more than 100, history", game.history(), TUESDAY .. " Duskwood Anna 60 13, " .. before)
+  expectSums("one more than 100", game.entry(1), "item:2589 1 13 0 1", "1 13")
+  expectSums("one more than 100, the 100th one", game.entry(100), "item:1 3 60 0 1", "3 60")
+  expectSums("one more than 100, the oldest one", game.entry(101), "none", "3 60")
+  expectEqual("one more than 100, coins of the oldest one",
     game.entry(101).coins .. " " .. tostring(game.entry(101).hasShare), "40 true")
 end
 
@@ -2783,27 +2783,27 @@ for index = 1, 5 do -- whatever the sums are when Reset is pressed, the session 
   expectEqual("history after a login" .. at, game.history(), TUESDAY .. " Duskwood Anna 600 630")
 end
 
-do -- An error while an item is added comes after its amount and its line, and costs the drawing and the rarity.
+do -- Adding to the sums raises an error. That comes after amount and line, and costs the drawing and the rarity.
   local game = newGame({ broken = "addItemSum" }, 1000, "login", nil, { [CLOTH] = 13 })
   game.type("")
   game.press("Start")
   game.lootCoins(3, 8)
   game.lootItem(CLOTH, 5)
-  expectEqual("an error while an item is added, errors", game.errors, 1)
+  expectEqual("an error in the sums, errors", game.errors, 1)
   game.lootItem(SWORD, 2)
   game.arrive(SWORD, 200)
   expectEqual("an error while a late item is added", pcall(game.nextFrame), false)
   game.pass(60)
   game.lootCoins(1, 0) -- draws what is missing
   game.tick()
-  expect("an error while an item is added", game, "5g 23s | 00:01:00 | 4s 8c | 4s 65c | 8s 73c",
+  expect("an error in the sums", game, "5g 23s | 00:01:00 | 4s 8c | 4s 65c | 8s 73c",
     " | Sell Price | Pause", "light")
-  expectIncomes("an error while an item is added", game.lines(), { 0, "308" }, { 0, "65 - 5 " .. CLOTH_PART },
+  expectIncomes("an error in the sums", game.lines(), { 0, "308" }, { 0, "65 - 5 " .. CLOTH_PART },
     { 0, "400 - 2 " .. SWORD_PART }, { 0, "100" })
-  expectSums("an error while an item is added", game.session(), "", "")
+  expectSums("an error in the sums", game.session(), "", "")
   game.press("Reset")
-  expectEqual("an error while an item is added, history", game.history(), TUESDAY .. " Duskwood Anna 60 873")
-  expectResting("an error while an item is added, after Reset", game, savedWith("5g 23s"), "4s 8c | 4s 65c | 8s 73c")
+  expectEqual("an error in the sums, history", game.history(), TUESDAY .. " Duskwood Anna 60 873")
+  expectResting("an error in the sums, after Reset", game, savedWith("5g 23s"), "4s 8c | 4s 65c | 8s 73c")
 
   -- If the price comes in the same frame as Reset, the click ends before it has done anything, and the next one saves.
   game.press("Start")

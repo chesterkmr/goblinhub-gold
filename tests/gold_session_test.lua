@@ -219,7 +219,7 @@ expectEqual("just long enough", toEntry(startInWestfall(5 * SILVER), 60).seconds
 expectEqual("a saved session has no reason", select("#", toEntry(startInWestfall(5 * SILVER), 60)), 1)
 expectNoEntry("no loot", startInWestfall(0), 20 * MINUTE, "nothing")
 
--- "Sessions that are not saved": whatever was looted saves a session, also if it makes 0 copper per hour.
+-- Whatever was looted saves a session, also if it makes 0 copper per hour.
 local function expectEntry(name, session, seconds, copper, isIncomplete)
   local entry, reason = toEntry(session, seconds)
   expectEqual(name .. ", reason", reason, nil)

@@ -19,7 +19,8 @@ local _, ns = ...
 local BEST_QUALITY = 8
 local UNKNOWN_QUALITY = "?"
 -- The fields of an item link, counted after "item", that say nothing about which item it is: the number of the single
--- piece, the level and the specialization of the character who sees it, and where it dropped
+-- piece, the level and the specialization of the character who sees it, and where it dropped. From warcraft.wiki.gg,
+-- ItemLink.
 local CHANGING_FIELDS = { 8, 9, 10, 12 }
 
 -- Returns what tells an item from all others. link: also the part of it that stands in a line

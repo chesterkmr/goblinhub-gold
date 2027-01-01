@@ -302,7 +302,7 @@ for number = 1, STEPS do
     local zone, instance = plain.game.zone, plain.game.instance or {}
     logIn(number % 800 == 100 and "login" or "reload", { zone, instance[1], instance[2] }, unloaded)
     findAreas()
-    compare(at .. ", after a login")
+    compare(at .. ", after a login or a reload")
   end
 end
 for _, name in ipairs(names) do assert(counts[name], "never played: " .. name) end

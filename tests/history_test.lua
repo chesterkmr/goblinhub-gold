@@ -1872,7 +1872,7 @@ end
 -- there tells which one it is. The list of loot does not open by it, but an open one goes along: the number on top of
 -- it tells whose loot it shows.
 
-for _, hasLoot in ipairs({ false, true }) do -- from row to row, with the tooltip that says at once what a click does
+for _, hasLoot in ipairs({ false, true }) do -- one click after the other, and what the tooltip says of the next
   local at = hasLoot and ", with the loot open" or ""
   local function lootOf(amount) return hasLoot and amount or "" end
   local side = hasLoot and ON_LEFT or "" -- away from the list of loot, which stands on the right
@@ -1884,7 +1884,7 @@ for _, hasLoot in ipairs({ false, true }) do -- from row to row, with the toolti
   expectEqual("the loot before the click" .. at, game.loot(), lootOf("1g 50s"))
   game.click()
   expectEqual("the first" .. at, game.shown(), "50g")
-  expectEqual("its loot" .. at, game.loot(), lootOf("50g"))
+  expectEqual("the loot of the first" .. at, game.loot(), lootOf("50g"))
   expectEqual("the row under the mouse" .. at, game.lit(), "Felwood 0.5")
   expectEqual("its tooltip after the click" .. at, game.tooltip(), side .. HIDE)
   game.updateTooltip()
@@ -1895,7 +1895,7 @@ for _, hasLoot in ipairs({ false, true }) do -- from row to row, with the toolti
   expectEqual("the open one and the one pointed at" .. at, game.lit(), "Felwood open, Westfall 0.5")
   expectEqual("the tooltip of another one" .. at, game.tooltip(), side .. CLICK)
   game.click()
-  expectEqual("another one" .. at, game.shown(), "62s 15c")
+  expectEqual("the third" .. at, game.shown(), "62s 15c")
   expectEqual("the loot of another one" .. at, game.loot(), lootOf("1g 27s 50c"))
   expectEqual("its row" .. at, game.lit(), "Westfall 0.5")
   expectEqual("its tooltip" .. at, game.tooltip(), side .. HIDE)
@@ -2131,7 +2131,7 @@ do
   expectEqual("a click on the X of the open one", game.shown(), "200g")
 end
 
--- A drag on a row: the window moves, and the tracker shows what it did before, whatever the client says at the end.
+-- Drags the window by a row: it moves, and the tracker shows what it did before, whatever the client says at the end.
 for _, clickAfterDrag in ipairs({ "none", "first", "last" }) do
   for _, isOpenBefore in ipairs({ false, true }) do
     for _, distance in ipairs({ 1, 120 }) do
@@ -2167,7 +2167,7 @@ end
 -- What can happen while the player drags. After the first four the row is gone, and the drag has to be over.
 for name, case in pairs({
   ["the wheel turns"] = { function(game) game.scroll(5) end, true },
-  ["another dungeon"] = { function(game) game.enter("Wailing Caverns") end, true },
+  ["the door of a dungeon"] = { function(game) game.enter("Wailing Caverns") end, true },
   ["a new Text Size"] = { function(game) game.set("scale", 2) end, true },
   Escape = { function(game) game.escape() end, true },
   ["the wheel turns by one, and the row is still there"] = { function(game) game.scroll(1) end, false },
@@ -2271,8 +2271,8 @@ for _, answer in ipairs({ "Cancel", "Escape" }) do
   expectEqual("shown after " .. answer, game.zones(), "Felwood, Westfall, Tanaris")
 end
 
--- With a list of loot the question names it. The entry goes with its lines, and nothing else. If the tracker shows it,
--- that goes back to the paused session, and its loot with it.
+-- If the session has a list of loot, the question says so. The entry goes with its lines, and nothing else. A tracker
+-- with this session goes back to the paused one, and the loot with it.
 for _, shown in ipairs({ 0, 1, 2 }) do -- the row that the tracker shows with its loot, 0 for none
   local at = shown > 0 and ", row " .. shown .. " is shown" or ""
   local entries = threeEntries()

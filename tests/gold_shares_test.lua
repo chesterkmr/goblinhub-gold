@@ -63,18 +63,18 @@ local function expectSums(name, sums, items, rarities)
   expectEqual(name .. ", its rarities", standIns.listFields(sums.raritySums), rarities)
 end
 
--- Each item counts for its rarity
+-- What a find adds to its item and to its rarity
 
-do -- several rarities
+do -- finds of three qualities
   local session = ns.startSession(START)
   expectSums("a new session", session, "", "")
   ns.addCoins(session, 1 * GOLD, false, LOOTED_AT)
   loot(session, FANG, 4, 5 * SILVER, 0)
   loot(session, CLOTH, 10, 3 * SILVER, 1)
   loot(session, SWORD, 1, 50 * SILVER, 2)
-  expectSums("several rarities", session, "item:2488 2 5000 0 1, item:2589 1 3000 0 10, item:7073 0 2000 0 4",
+  expectSums("finds of three qualities", session, "item:2488 2 5000 0 1, item:2589 1 3000 0 10, item:7073 0 2000 0 4",
     "0 2000, 1 3000, 2 5000")
-  expectEqual("several rarities, Total", session.coins + session.items, 2 * GOLD)
+  expectEqual("finds of three qualities, Total", session.coins + session.items, 2 * GOLD)
   loot(session, LETTER, 3, 0, 2)
   expectSums("one that no vendor buys", session,
     "item:2488 2 5000 0 1, item:2589 1 3000 0 10, item:7073 0 2000 0 4, item:9999 2 0 0 3", "0 2000, 1 3000, 2 5000")
@@ -109,11 +109,11 @@ do -- a link that has no part for the tooltip
   expectSums("a link without its part", session, "an old map 1 25 0 1", "1 25")
 end
 
-do -- a new level in between
+do -- the character gets another level between two finds
   local session = ns.startSession(START)
   loot(session, getPart(2589, 14), 3, 13, 1)
   loot(session, getPart(2589, 15), 2, 13, 1)
-  expectSums("a new level in between", session, "item:2589 1 65 0 5", "1 65")
+  expectSums("found at two levels", session, "item:2589 1 65 0 5", "1 65")
 end
 
 do -- two belts of one number, "of the Bear" and "of the Eagle"
@@ -123,7 +123,7 @@ do -- two belts of one number, "of the Bear" and "of the Eagle"
     "item:6460::::::::::::2:1676:1677 2 90 0 1, item:6460::::::::::::2:1676:1689 2 90 0 1", "2 180")
 end
 
-do -- a price that comes late
+do -- the game tells the price only some time after the find
   local session, prices = ns.startSession(START), {}
   local function getPrice(link) return prices[link], prices[link] and 3 end
   ns.addItem(session, toLink(SWORD), 2, LOOTED_AT)
@@ -243,7 +243,7 @@ for _, isShare in ipairs({ false, true }) do
   entry.raritySums = nil
   known[5] = ""
   expectRead("without its rarities" .. at, entry, known)
-  expectRead("a complete list" .. at, makeOld(toEntry(newLoot(isShare))),
+  expectRead("with every find in a line" .. at, makeOld(toEntry(newLoot(isShare))),
     { 20000, 10000, isShare or nil, OLD_ITEMS, "" })
 end
 
@@ -284,10 +284,10 @@ do -- one more
   for _ = 1, 1001 do ns.addCoins(session, 1, false, LOOTED_AT) end
   session.activeSeconds, session.runningSince = 1800, nil
   local entry = makeOld(toEntry(session))
-  expectEqual("more than 1,000 finds, lines", #entry.lines, 1000)
-  expectRead("more than 1,000 finds", entry)
+  expectEqual("1,001 finds, how many lines are left", #entry.lines, 1000)
+  expectRead("1,001 finds", entry)
   entry.copper = 1000
-  expectRead("more than 1,000 finds, although the sum fits", entry)
+  expectRead("1,001 finds, although the sum fits", entry)
 end
 
 do
@@ -302,7 +302,7 @@ do
     ["only one that waits"] = { { WAITING }, 0, { 0, 0, nil, "", "" } },
     ["only coins"] = { { COINS, COINS }, 400, { 400, 0, nil, "", "" } },
     ["only a share"] = { { SHARE }, 50, { 50, 0, true, "", "" } },
-    ["only what no vendor buys"] = { { LOOTED_AT .. " 0 - 3 letter" }, 0, { 0, 0, nil, "letter ? 0 0 3", "" } },
+    ["only a letter without a price"] = { { LOOTED_AT .. " 0 - 3 letter" }, 0, { 0, 0, nil, "letter ? 0 0 3", "" } },
     ["with second prices"] = { { LOOTED_AT .. " 126 480 2 item:1", LOOTED_AT .. " 63 20 1 item:1" }, 189,
       { 0, 189, nil, "item:1 ? 189 311 3", "" } },
     ["1 copper too much"] = { { COINS, LINE }, 325 }, ["1 copper too little"] = { { COINS, LINE }, 327 },
@@ -441,11 +441,11 @@ do
 end
 
 do -- a session of v0.2.0-alpha with all its lines
-  local session = login("complete lines", newLoot(true), makeOld)
-  expectSums("complete lines", session, OLD_ITEMS, "")
-  expectSums("complete lines, the next login", login("complete lines, the next login", session), OLD_ITEMS, "")
+  local session = login("with all its lines", newLoot(true), makeOld)
+  expectSums("with all its lines", session, OLD_ITEMS, "")
+  expectSums("with all its lines, the next login", login("with all its lines, the next login", session), OLD_ITEMS, "")
   loot(session, getPart(2589, 20), 1, 3 * SILVER, 1)
-  expectSums("complete lines, looted again", session, (OLD_ITEMS:gsub("item:2589 %? 3000 1000 10",
+  expectSums("with all its lines, looted again", session, (OLD_ITEMS:gsub("item:2589 %? 3000 1000 10",
     "item:2589 1 3300 1000 11")), "1 3300")
 end
 do -- one that waits counts nothing until its price comes
@@ -456,7 +456,7 @@ do -- one that waits counts nothing until its price comes
   ns.countWaiting(session, function() return 70, 3 end)
   expectSums("its price", session, OLD_ITEMS .. ", item:9999 3 70 0 1", "3 70")
 end
-for name, change in pairs({ -- lines are missing
+for name, change in pairs({ -- not every find can be read from the lines
   ["a lost line"] = function(saved) table.remove(saved.lines, 2) end,
   ["a lost line of coins"] = function(saved) table.remove(saved.lines, 1) end,
   ["a line that cannot be read"] = function(saved) saved.lines[3] = "text" end,
@@ -487,20 +487,20 @@ local function lootForAnHour(session)
   loot(session, LETTER, 3, 0, 1)
 end
 do
-  local session = login("an older version in between", playOlder(newLoot(), lootForAnHour))
-  expectSums("an older version in between", session, "item:2488 2 5000 -1000 1, item:2589 1 4500 1000 15, "
+  local session = login("an hour with the version before", playOlder(newLoot(), lootForAnHour))
+  expectSums("an hour with the version before", session, "item:2488 2 5000 -1000 1, item:2589 1 4500 1000 15, "
     .. "item:4306 ? 126 34 2, item:7073 0 2000 800 4, item:9999 ? 0 0 3", "0 2000, 1 4500, 2 5000")
-  -- Only what no vendor buys: no amount tells of it.
+  -- No vendor buys the letter, so no amount tells of it.
   session = login("only a letter in between", playOlder(newLoot(), function(old) loot(old, LETTER, 1, 0, 1) end))
   expectSums("only a letter in between", session, NEW_ITEMS .. ", item:9999 ? 0 0 1", NEW_RARITIES)
   -- Its list is not complete: what was known stays, and the rest has no rarity.
-  session = login("an older version in between, a cut list", playOlder(newLoot(), lootForAnHour),
+  session = login("an hour with the version before, a cut list", playOlder(newLoot(), lootForAnHour),
     function(saved) saved.isCut = true end)
-  expectSums("an older version in between, a cut list", session, NEW_ITEMS, NEW_RARITIES)
-  expectEqual("an older version in between, a cut list, Items", session.items, 11626)
+  expectSums("an hour with the version before, a cut list", session, NEW_ITEMS, NEW_RARITIES)
+  expectEqual("an hour with the version before, a cut list, Items", session.items, 11626)
 end
 
--- Damaged sums. With complete lines nothing but the rarity is lost, and without them nothing but what is damaged.
+-- What damage in the sums costs: with complete lines only the rarity, and without them only what is damaged.
 -- Each case: what changes the sums, the items and the rarities with complete lines, and those without
 local WITHOUT_CLOTH = "item:2488 2 5000 -1000 1, item:7073 0 2000 800 4"
 local CLOTH_UNKNOWN = NEW_ITEMS:gsub("item:2589 1", "item:2589 ?")
@@ -511,7 +511,7 @@ local CASES = {
   ["no rarities"] = { function(saved) saved.raritySums = nil end, NEW_ITEMS, NEW_RARITIES, NEW_ITEMS, NEW_RARITIES },
   ["rarities that are too much"] = { function(saved) saved.raritySums = { 5e9, [42] = 1, text = {} } end,
     NEW_ITEMS, NEW_RARITIES, NEW_ITEMS, NEW_RARITIES },
-  ["rarity 42"] = { setCloth("42 3000 1000 10"), CLOTH_UNKNOWN, "0 2000, 2 5000", CLOTH_UNKNOWN, "0 2000, 2 5000" },
+  ["a 42nd rarity"] = { setCloth("42 3000 1000 10"), CLOTH_UNKNOWN, "0 2000, 2 5000", CLOTH_UNKNOWN, "0 2000, 2 5000" },
   ["an item is gone"] = { setCloth(nil), CLOTH_UNKNOWN, "0 2000, 2 5000", WITHOUT_CLOTH, "0 2000, 2 5000" },
   ["an item below 0"] = { setCloth("1 -3000 0 10"), CLOTH_UNKNOWN, "0 2000, 2 5000", WITHOUT_CLOTH,
     "0 2000, 2 5000" },
@@ -532,7 +532,7 @@ for index, damaged in ipairs(NO_AMOUNTS) do
 end
 for name, case in pairs(CASES) do
   local change, items, rarities, leftItems, leftRarities = unpack(case, 1, 5)
-  name = "damaged sums, " .. name
+  name = "damage in the sums, " .. name
   expectSums(name, login(name, newLoot(), change), items, rarities)
   for how, lose in pairs({
     ["a cut list"] = function(saved) saved.isCut = true end, ["no lines"] = function(saved) saved.lines = nil end,
@@ -637,8 +637,8 @@ end
 expectListed("the 100th session", save("the 100th session", newHistory(99), newEntry(100)), 100, 100, 1)
 do
   local history = newHistory(100)
-  expectListed("the 101st session", save("the 101st session", history, newEntry(101)), 100, 101, 2)
-  expectEqual("the 101st session, the oldest one", history[101].itemSums, nil)
+  expectListed("one more than 100", save("one more than 100", history, newEntry(101)), 100, 101, 2)
+  expectEqual("one more than 100, the oldest one", history[101].itemSums, nil)
   expectListed("the 102nd session", save("the 102nd session", history, newEntry(102)), 100, 102, 3)
 end
 do -- begun long ago, and saved today
@@ -648,7 +648,7 @@ do -- begun long ago, and saved today
   assert(entry.itemSums, "an old one is saved: it has no items")
   expectEqual("an old one is saved, the one before it", listed[99], 2)
 end
-do -- a file changed by hand, and entries of an older version in between
+do -- a file changed by hand, in which every other entry has no items
   local history = newHistory(130)
   for place = 2, 130, 2 do history[place].itemSums = nil end
   table.insert(history, 3, 5)
@@ -660,21 +660,21 @@ do -- a file changed by hand, and entries of an older version in between
   expectEqual("with entries that are no table", #history, 132)
 end
 
--- No amount depends on it
+-- The amounts never go by the sums
 
-do -- an error while an item is added
+do -- adding to the sums raises an error
   local addItemSum = ns.addItemSum
   local broken, whole = newLoot(), newLoot()
   ns.addItemSum = function() error("broken by the test") end
   for _, part in ipairs({ CLOTH, LETTER }) do ns.addItem(broken, toLink(part), 2, LOOTED_AT) end
-  expectEqual("an error while an item is added", pcall(ns.countWaiting, broken, function() return 45, 1, 0 end), false)
+  expectEqual("an error in the sums", pcall(ns.countWaiting, broken, function() return 45, 1, 0 end), false)
   ns.addItemSum = addItemSum
   for _, part in ipairs({ CLOTH, LETTER }) do ns.addItem(whole, toLink(part), 2, LOOTED_AT) end
   ns.countWaiting(whole, function() return 45, 1, 0 end)
-  expectEqual("an error while an item is added, the session", listAmounts(broken), listAmounts(whole))
-  expectSums("an error while an item is added", broken, NEW_ITEMS, NEW_RARITIES)
+  expectEqual("an error in the sums, the session", listAmounts(broken), listAmounts(whole))
+  expectSums("an error in the sums", broken, NEW_ITEMS, NEW_RARITIES)
   local read = ns.readLoot(toEntry(broken))
-  expectEqual("an error while an item is added, saved", read.items, 10180)
+  expectEqual("an error in the sums, saved", read.items, 10180)
 end
 
 -- The same long random session twice. In one of them the sums are lost again and again, or damaged: nothing but the
@@ -751,7 +751,7 @@ do
   assert(saves > 15, "too few were saved: " .. saves)
 end
 
--- Looting stays as quick as before
+-- What one more find costs
 
 -- Loots one item in a session with so many kinds of items. Counts how often a sum is read and written, and whether
 -- anything goes over all of them.
@@ -822,9 +822,9 @@ do -- from a session and from its entry
   expectPieces("only coins", session, "coins 300")
   loot(session, SWORD, 1, 5000, 3)
   loot(session, FANG, 2, 20, 0)
-  expectPieces("three rarities", session, "coins 300, 0 40, 3 5000")
+  expectPieces("coins, a gray item and a blue one", session, "coins 300, 0 40, 3 5000")
   loot(session, LETTER, 1, 0, 2)
-  expectPieces("only what no vendor buys", session, "coins 300, 0 40, 3 5000")
+  expectPieces("and a letter without a price", session, "coins 300, 0 40, 3 5000")
   loot(session, CLOTH, 1, 100, 2, 10 * GOLD)
   expectPieces("by the vendor price", session, "coins 300, 0 40, 2 100, 3 5000")
   ns.addItem(session, toLink(getPart(4)), 1, LOOTED_AT)
@@ -882,10 +882,10 @@ local function expectWidths(name, values, expected, width)
   end
   if sum > 0 then assert(math.abs(sum - width) < 1e-9, name .. ": together they are " .. sum) end
 end
-expectWidths("in proportion", { 5000, 3000, 2000 }, { 120, 72, 48 }, 240)
-expectWidths("rare is worth most", { 300, 200, 1500 }, { 34.95, 23.3, 174.75 })
-expectWidths("a tiny piece", { 100 * GOLD, 1 }, { 221, 12 })
-expectWidths("all seven", { 1, 3, 2, 1, 50 * GOLD, 4, 1 }, { 12, 12, 12, 12, 161, 12, 12 })
+expectWidths("5 to 3 to 2", { 5000, 3000, 2000 }, { 120, 72, 48 }, 240)
+expectWidths("most of it in the last one", { 300, 200, 1500 }, { 34.95, 23.3, 174.75 })
+expectWidths("1 copper beside 100 gold", { 100 * GOLD, 1 }, { 221, 12 })
+expectWidths("seven pieces, six of them too narrow", { 1, 3, 2, 1, 50 * GOLD, 4, 1 }, { 12, 12, 12, 12, 161, 12, 12 })
 expectWidths("eleven pieces", { 9, 1, 1, 1, 1, 1, 1, 1, 1, 1, 90000 }, { 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 113 })
 -- 520 of 10,001 would be 12.1 wide. Only beside one that gets more than its part it has too little.
 expectWidths("one that falls below 12 with another", { 520, 1, 9480 }, { 12, 12, 209 })

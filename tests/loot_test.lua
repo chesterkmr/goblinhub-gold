@@ -1591,7 +1591,7 @@ for _, hasTSM in ipairs({ false, true }) do
   expectEqual("the sounds of three clicks" .. at, game.takeSounds(), "on on off")
   game.clickSaved(1)
   game.clickList()
-  expectEqual("its loot" .. at, game.rows(), "11:00:00 Coins | 10s" .. (hasTSM and " | 10s" or ""))
+  expectEqual("the loot of the first session" .. at, game.rows(), "11:00:00 Coins | 10s" .. (hasTSM and " | 10s" or ""))
   expectEqual("its button" .. at, game.button(), PRESSED_IN)
   game.clickList()
   expectEqual("the second click on the button" .. at, tostring(game.isOpen()) .. game.button(), "false" .. AT_REST)

@@ -14,6 +14,8 @@ local GAP_BEFORE_PER_HOUR = 6
 local PLACE_LOWER = 0.44 -- than the middle of its line, so that the sign of a dungeon does not touch the coins above it
 local GAP_ABOVE_STATE = 1 -- between the two lines at the lower left
 
+local MOST_SECONDS = 5 -- that the bar of an older session waits for its rarities
+
 local TITLE, PER_HOUR = "Saved Session", "per hour"
 local ONLY_TOTAL = "An older version saved only the total." -- in the place of the bar
 local CURRENT, RUNNING, NONE_RUNNING = "Current session", "Running", "No session running"
@@ -29,11 +31,16 @@ local WIDEST_TIME = "000:00:00"
 --     the history drops meanwhile stays here.
 --   show(entry), leave(): change only what the tracker shows and its form, and draw nothing. leave returns the entry
 --     that was there, nil for none.
+--   askRarities(redraw): asks the game for the rarities that an older version has not saved of this session, and notes
+--     them in loot, never in the entry. Until each is there or refused, for some seconds at most, words stand in the
+--     place of the bar. What comes later is for the next click. Call it after show, once all else is drawn.
+--     redraw(): draws the bar and calls drawBarRoom. Never runs for a session that is not shown any more.
 --   measure(): returns how wide the content has to be for the lower left and "Back". Call it in every state, so that
 --     none of them changes the size of the window. Everything else here gets smaller letters if it is too wide.
 --   swap(): shows these parts in place of those of the present, or the other way round
 --   draw(perHour): writes number, place and facts. perHour: the gold per hour as a text. Call it once the window has
 --     its size and the line below the number is shown or hidden.
+--   drawBarRoom(): shows the bar or the words in its place. Part of draw.
 --   drawPresent(session, time): what the present session does. time: what it has counted, as a text
 --   backButton: for its click
 -- }
@@ -57,7 +64,6 @@ function ns.createSavedView(tracker, presentTitle, historyButton)
 
   local sentence = own:CreateFontString(nil, "ARTWORK", "GoldStacksFontHighlightSmall")
   sentence:SetPoint("CENTER", tracker.barBox, "CENTER", 0, 0)
-  sentence:SetText(ONLY_TOTAL)
 
   local state = own:CreateFontString(nil, "ARTWORK", "GoldStacksFontHighlight")
   local current = own:CreateFontString(nil, "ARTWORK", "GoldStacksFontNormal")
@@ -78,10 +84,46 @@ function ns.createSavedView(tracker, presentTitle, historyButton)
   end)
   view.backButton = backButton
 
+  local isAsking = false -- whether the game is asked for rarities of this session
+  local question = 0 -- goes up whenever one begins or ends, because C_Timer.After cannot be taken back
+
+  local function stopAsking()
+    question = question + 1
+    if isAsking then
+      isAsking = false
+      ns.awaitItems(view)
+    end
+  end
+
+  function view.askRarities(redraw)
+    if not view.loot then return end
+    question = question + 1
+    local thisQuestion = question
+    local function finish()
+      if question == thisQuestion then
+        stopAsking()
+        redraw()
+      end
+    end
+    local hasNew, isDone = ns.askRarities(view, view.loot, function(_, isNowDone)
+      if isNowDone then
+        finish()
+      end
+    end)
+    isAsking = not isDone
+    if isAsking then
+      C_Timer.After(MOST_SECONDS, finish)
+    end
+    if hasNew or isAsking then
+      redraw()
+    end
+  end
+
   local wasSmall -- state.isSmall of the tracker before it showed a saved session, which needs the large form
 
   function view.show(entry)
     local loot = ns.readLoot(entry)
+    stopAsking()
     if not view.entry then
       wasSmall = tracker.state.isSmall
     end
@@ -94,6 +136,7 @@ function ns.createSavedView(tracker, presentTitle, historyButton)
 
   function view.leave()
     local entry = view.entry
+    stopAsking()
     view.entry, view.loot = nil, nil
     -- If it is small by now, the player has just clicked the arrow, which changes its picture by itself.
     if entry and not tracker.state.isSmall then
@@ -159,10 +202,19 @@ function ns.createSavedView(tracker, presentTitle, historyButton)
     facts.draw(factsLine, entry)
     fit(factsLine, tracker.barBox, "BOTTOM", noteHeight / 2)
 
-    sentence:SetShown(view.loot == nil)
-    sentence:SetFontHeight(noteHeight)
-    local share = content:GetWidth() / ns.measureWidest(sentence, { ONLY_TOTAL })
-    sentence:SetFontHeight(noteHeight * math.min(1, share))
+    view.drawBarRoom()
+  end
+
+  function view.drawBarRoom()
+    local words = not view.loot and ONLY_TOTAL or isAsking and RETRIEVING_ITEM_INFO or nil
+    tracker.barBox:SetShown(words == nil)
+    sentence:SetShown(words ~= nil)
+    if words then
+      local height = ns.getNoteHeight()
+      sentence:SetFontHeight(height)
+      sentence:SetFontHeight(height * math.min(1, content:GetWidth() / ns.measureWidest(sentence, { words })))
+      sentence:SetText(words)
+    end
   end
 
   function view.drawPresent(session, time)

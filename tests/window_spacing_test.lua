@@ -724,8 +724,8 @@ end
 
 -- The tracker with saved sessions, while the present one runs, is paused, or is none: number with "per hour", place,
 -- facts and the lower left, with and without an auction value, the longest place and name, and one of which only the
--- total is known. Whatever it shows, the window has the size that it has without a saved session, apart from amounts
--- above 88,888 gold.
+-- total is known or whose rarities are still missing. Whatever it shows, the window has the size that it has without a
+-- saved session, apart from amounts above 88,888 gold.
 local function playSavedSessions(game, language)
   local window = game.tracker
   local parts = spacing.describeTracker(game, window)
@@ -757,6 +757,9 @@ local function playSavedSessions(game, language)
   add("the longest place and name", newEntry(gold(12345, 67), "Wolfmandwarf", true, 99 * 3600 - 60, LONG),
     { coins = gold(12345, 67), secondMore = 0 })
   add("only its total", newEntry(gold(88888, 88, 88), "Grimhollow", true, nil, OPEN), { secondMore = 5 })
+  local ASKED = "while the game is asked for its rarities" -- of an item that is still loading
+  add(ASKED, newEntry(gold(88888, 88, 88), "Grimhollow", true, nil, OPEN),
+    { coins = 5, itemSums = { ["item:99"] = "? 100 0 1" }, secondMore = 5 })
   add("nothing that a vendor buys", newEntry(0, "Al", false, nil, PLUS, VISIT), { coins = 0, secondMore = 300 })
 
   -- Number, place and facts stand in the middle of the window, and none of them is wider than the content.
@@ -796,7 +799,7 @@ local function playSavedSessions(game, language)
         expectInside(saved.zone.parent, "the place")
         expectInside(saved.facts, "the facts")
         local hasBar = window.barBox:IsVisible()
-        assert(hasBar == (entry.coins ~= nil) and hasBar ~= saved.sentence:IsVisible(),
+        assert(hasBar == (entry.coins ~= nil and one.what ~= ASKED) and hasBar ~= saved.sentence:IsVisible(),
           "bar or sentence, " .. spacing.getCaseName())
       end
       game.clickSaved(entries[#entries].entry)

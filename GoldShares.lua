@@ -186,10 +186,11 @@ function ns.reopenSums(session)
   session.itemSums, session.raritySums = sums.itemSums, sums.raritySums
 end
 
--- Returns a list of the items whose rarity nobody knows, as they stand in itemSums.
-function ns.getUnknownItems(session)
+-- Returns a list of the items whose rarity nobody knows, as they stand in itemSums. Empty if the items are not kept.
+-- sums: a session, or what readLoot has returned. The same for the next function.
+function ns.getUnknownItems(sums)
   local unknown = {}
-  for item, text in pairs(session.itemSums) do
+  for item, text in pairs(sums.itemSums or {}) do
     local vendor, _, _, quality = readSum(text)
     if vendor and not quality then
       table.insert(unknown, item)
@@ -200,8 +201,8 @@ end
 
 -- Notes the rarity of one of these items, and from then on it counts for it. quality: may be anything. What is none
 -- changes nothing, and neither does one for an item that has got its own meanwhile.
-function ns.setRarity(session, item, quality)
-  addPieces(session, item, 0, 0, 0, toQuality(quality))
+function ns.setRarity(sums, item, quality)
+  addPieces(sums, item, 0, 0, 0, toQuality(quality))
 end
 
 -- Returns the pieces of the bar from the left, each as { key, copper }: the coins, what each rarity has brought by the

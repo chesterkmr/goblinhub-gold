@@ -8,44 +8,23 @@
 -- closes, what stands in it, where it hangs, that it and the bar stand still meanwhile, and what becomes of the wheel
 -- and of a click on it.
 -- At last clicks on sessions in the history and reads the whole tracker: what it shows of a saved session, that the
--- present one goes on meanwhile and that nothing of it gets in there, and every way in and out.
--- All colors and sizes are written out here and never read from the addon.
+-- present one goes on meanwhile and that nothing of it gets in there, and every way in and out. And of sessions that an
+-- older version has saved, how long the bar waits for rarities that the game has to tell.
+-- The game around the tracker is that of gold_game.lua, which also reads the bar and stops at one that cannot be
+-- right.
 
 local standIns = dofile("tests/own_frames.lua")
-standIns.add("session_frames", "tsm_frames", "gold_frames")
-local strict = standIns.strict
-local toc = standIns.readToc()
+standIns.add("session_frames", "tsm_frames", "gold_frames", "gold_game")
+local newGame, linkOf, copy = standIns.newGoldGame, standIns.linkOf, standIns.copy
 
 local SILVER, GOLD = 100, 10000
--- The bar is 36 narrower than the window, so 216 wide in this test. It begins 6 from the left end of its box.
-local WINDOW_AROUND_BAR = 36
-local BOX_INSET, BOX_HEIGHT, LEAST = 6, 29, 12
-local LETTER_WIDTH = 0.5 -- of the height of the font
-local FONT_HEIGHTS = {
-  NumberFontNormalLarge = 16, GameFontNormal = 12, GameFontHighlight = 12, GameFontHighlightOutline = 12,
-  GameFontHighlightSmall = 10, GameFontDisable = 12, NumberFontNormalRight = 14,
-}
-
--- From the left, as the player would call them. Colors of the game in this test, and that of what nobody knows
-local NAMES = { "Coins", "Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Artifact", "Heirloom", "Token",
-  "unknown" }
-local COLORS = {
-  [0] = { 0.6, 0.6, 0.6 }, { 1, 1, 1 }, { 0.1, 1, 0 }, { 0, 0.4, 0.9 }, { 0.6, 0.2, 0.9 }, { 1, 0.5, 0 },
-  { 0.9, 0.8, 0.5 }, { 0, 0.8, 1 }, { 0, 0.8, 0.9 },
-}
-local COIN_COLOR, UNKNOWN_COLOR, PAUSED = { 1, 0.8, 0 }, { 0.24, 0.23, 0.21 }, 0.45
-local VEIL = "0 0 0 0.55" -- over the pieces that step back
-
+local VEIL, LEAST = "0 0 0 0.55", 12 -- over the pieces that step back, and how wide each piece is at least
 local KOREAN = standIns.texts.Korean
 local STRATHOLME = standIns.places.STRATHOLME
 
--- The items of this test by their numbers: rarity and price at a vendor
+-- The items of gold_game.lua by their numbers
 local JAW, CLOTH, BELT, SWORD, STAFF, CROWN, LETTER, FANG = 1, 2, 3, 4, 5, 6, 7, 8
-local ITEMS = {
-  [JAW] = { 0, 20 * SILVER }, [CLOTH] = { 1, 20 * SILVER }, [BELT] = { 2, 50 * SILVER }, [SWORD] = { 3, 30 * SILVER },
-  [STAFF] = { 4, 40 * SILVER }, [CROWN] = { 5, 50 * SILVER }, [LETTER] = { 2, 0 }, [FANG] = { 0, 1 },
-}
-local function linkOf(id) return ("|cnIQ1:|Hitem:%d::::::::14:1491:::::::::|h[Item %d]|h|r"):format(id, id) end
+local ITEMS = standIns.ITEMS
 
 local function expectEqual(name, actual, expected)
   assert(actual == expected, ("%s: expected %s, got %s"):format(name, tostring(expected), tostring(actual)))
@@ -54,573 +33,10 @@ local function expectNear(name, actual, expected)
   assert(math.abs(actual - expected) < 1e-6, ("%s: expected %.4f, got %.4f"):format(name, expected, actual))
 end
 
--- What the game writes to the disk and reads again: other tables with the same values.
-local function copy(value)
-  if type(value) ~= "table" then return value end
-  local result = {}
-  for key, member in pairs(value) do result[key] = copy(member) end
-  return result
-end
-
 local seed = 20270102
 local function random(limit) -- from 1 to limit, and the same on every computer
   seed = seed * 16807 % 2147483647
   return seed % limit + 1
-end
-
--- saved: what game.leave has returned, nil for a new character. arrival: "login" or "reload"
--- options: may be left out, or have
---   texts: of the client, in place of the English ones
---   unloaded: [number of an item] = true for those that the game has to load first
---   onAsk(game, id): runs inside each question for an item
---   market: a function that gets the addon TradeSkillMaster before the login
---   broken: the name of a function of ns that raises an error
---   place: where the character is, as in standIns.places, Duskwood if left out
---   screen: { width, height }, 1600 by 900 if left out
---   items: more items by their numbers, as in ITEMS
-local function newGame(saved, arrival, options)
-  options = options or {}
-  local game = { sounds = {}, asked = {}, unloaded = options.unloaded or {}, errors = {}, colors = copy(COLORS) }
-  game.specialFrames, game.said = {}, {}
-  do
-    local place = options.place or { "Duskwood" }
-    game.zone, game.instance = place[1], place[2] and { place[2], place[3] }
-  end
-  local timers, callbacks = standIns.newTimers(), {}
-  local getTime = timers.getTime
-  local known = setmetatable(options.items or {}, { __index = ITEMS })
-
-  local created, Own, createFrame = standIns.newFrames(game)
-  local uiParent = createFrame()
-  uiParent:SetSize(unpack(options.screen or { 1600, 900 }))
-  local edgesOf = standIns.addPlaces(game, Own, uiParent)
-  local getFontInfo, getLineHeight = standIns.addFonts(Own, FONT_HEIGHTS)
-  standIns.addLetters(Own, getLineHeight, LETTER_WIDTH)
-  local glide = standIns.addBars(created, Own)
-  function Own:SetAlpha(alpha) self.alpha = alpha end
-  function Own:SetStatusBarColor(...) self.barColor = table.concat({ ... }, " ") end
-  function Own:AddMaskTexture(mask) self.mask = mask end
-  function Own:SetAtlas(atlas, usesItsSize, _, _, ...)
-    self.atlas, self.usesItsSize, self.wraps = atlas, usesItsSize, table.concat({ ... }, " ")
-  end
-  function Own:SetHorizTile(isTiled) self.tilesAcross = isTiled end
-  function Own:SetVertTile(isTiled) self.tilesDown = isTiled end
-  function Own:Restart() self.isPlaying = true end
-  function Own:Stop() self.isPlaying = false end
-  local measureText = Own.GetUnboundedStringWidthForText
-  function Own:GetUnboundedStringWidthForText(text)
-    game.widthCount = (game.widthCount or 0) + 1
-    return measureText(self, text)
-  end
-  local mouse = standIns.newMouseOnTop(created, Own, edgesOf, standIns.newMouse())
-  game.mouse = mouse
-
-  local function registerCallback(_, event, func, owner)
-    callbacks[event] = callbacks[event] or {}
-    callbacks[event][owner] = func
-  end
-  local function unregisterCallback(_, event, owner) callbacks[event][owner] = nil end
-  local function doNothing() end
-  local function getMoneyString(copper) return (game.isColorblind and "%d copper" or "%dc"):format(copper) end
-
-  local gold = { r = COIN_COLOR[1], g = COIN_COLOR[2], b = COIN_COLOR[3] }
-  local tsmGlobals, tsm = standIns.newTSMGlobals()
-  local tooltipGlobals, tooltip = standIns.newTooltip(gold)
-  game.tooltip = tooltip
-  local globals = {
-    ipairs = ipairs, pairs = pairs, next = next, type = type, tonumber = tonumber, table = table, math = math,
-    UIParent = uiParent, UISpecialFrames = game.specialFrames, SlashCmdList = {}, CreateFrame = createFrame,
-    GetTime = getTime, GetServerTime = function() return 1797854400 + math.floor(getTime()) end,
-    GetCursorPosition = function() return mouse.x or -1, mouse.y or -1 end,
-    IsMouseButtonDown = function(button)
-      assert(button == "LeftButton", "another button of the mouse")
-      return mouse.isHeld
-    end,
-    UnitName = function() return "Anna" end, GetRealZoneText = function() return game.zone end,
-    C_Timer = timers.C_Timer,
-    ChatFrameUtil = { DisplaySystemMessageInPrimary = function(text) table.insert(game.said, text) end },
-    PlaySound = function(sound) table.insert(game.sounds, sound) end,
-    SOUNDKIT = strict("SOUNDKIT", {
-      IG_MAINMENU_OPTION_CHECKBOX_ON = "on", IG_MAINMENU_OPTION_CHECKBOX_OFF = "off", IG_MAINMENU_QUIT = "quit",
-      U_CHAT_SCROLL_BUTTON = "scroll",
-    }),
-    GetMoneyString = getMoneyString, HOURS_MINUTES_SECONDS = "%.2d:%.2d:%.2d",
-    TextSizeManager = { GetScale = function() return 1 end }, GetFontInfo = getFontInfo,
-    EventRegistry = {
-      RegisterCallback = registerCallback, UnregisterCallback = unregisterCallback,
-      TriggerEvent = standIns.newTrigger(callbacks),
-    },
-    CVarCallbackRegistry = { RegisterCallback = registerCallback, UnregisterCallback = unregisterCallback },
-    COPPER_PER_SILVER = SILVER, COPPER_PER_GOLD = GOLD, NORMAL_FONT_COLOR = gold,
-    START = "Start", RESET = "Reset", ITEMS = "Items", TOTAL = "Total", SELL_PRICE = "Sell Price",
-    RETRIEVING_ITEM_INFO = "Retrieving item information", QUEUED_STATUS_SUSPENDED = "Paused",
-    ContainerFrameCombinedBags = strict("bag window", { IsVisible = function() return false end }),
-    NUM_CONTAINER_FRAMES = 0,
-    Enum = strict("Enum", {
-      ItemQuality = { Poor = 0, Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5 },
-      ItemBind = { None = 0, OnAcquire = 1, OnEquip = 2, OnUse = 3, Quest = 4 },
-      AddOnEnableState = { None = 0 }, StatusBarInterpolation = { ExponentialEaseOut = 1 },
-    }),
-    -- Both take a whole link or a part of it. The first knows an item at once, the second only once it is loaded.
-    C_Item = strict("C_Item", {
-      GetItemInfoInstant = function(link)
-        local id = tonumber(link:match("item:(%d+)"))
-        return id, "type", "subtype", "", "icon " .. id, 0, 0
-      end,
-      GetItemInfo = function(link)
-        local id = tonumber(link:match("item:(%d+)"))
-        game.asked[id] = (game.asked[id] or 0) + 1
-        local isLoaded = not game.unloaded[id]
-        if options.onAsk then options.onAsk(game, id) end
-        local quality, price, name = unpack(known[id])
-        if isLoaded then return standIns.tellItem(name or "Item " .. id, link, quality, price, 0) end
-      end,
-    }),
-    ColorManager = { GetColorDataForItemQuality = function(quality)
-      local color = game.colors[quality]
-      return color and { r = color[1], g = color[2], b = color[3] }
-    end },
-    NineSliceUtil = { UpdateCornerCropping = doNothing },
-  }
-  local historyGlobals
-  historyGlobals, game.box = standIns.newHistoryGlobals(createFrame, game)
-  for _, more in ipairs({
-    historyGlobals, standIns.newOptionsGlobals(game, createFrame, uiParent),
-    standIns.newGoldGlobals(), tooltipGlobals, tsmGlobals, standIns.texts.English, options.texts or {},
-  }) do
-    for name, value in pairs(more) do globals[name] = value end
-  end
-  standIns.addWheel(globals)
-  if options.market then options.market(tsm) end
-
-  local writable = standIns.newWritable(toc)
-  standIns.addMinimap(game, globals, writable, created, uiParent)
-  local environment = strict("_G", globals, writable)
-  globals._G = environment
-  local ns = {}
-  standIns.loadFiles(game, toc, environment, ns)
-  if options.broken then
-    assert(ns[options.broken], "there is no function " .. options.broken)
-    ns[options.broken] = function() error("broken by the test") end
-  end
-
-  -- The client shows an error and goes on with the next frame.
-  function game.fire(event, ...)
-    for index = 1, #created do
-      local frame = created[index]
-      if frame.events[event] then
-        local isWithoutError, message = pcall(frame.scripts.OnEvent, frame, event, ...)
-        if not isWithoutError then
-          assert(message:find("broken by the test", 1, true), message)
-          table.insert(game.errors, event)
-        end
-      end
-    end
-  end
-  -- The game has loaded this item, or refuses it, and says so.
-  function game.answer(id, isRefused)
-    if not isRefused then game.unloaded[id] = nil end
-    game.fire("GET_ITEM_INFO_RECEIVED", id, not isRefused)
-  end
-
-  game.type = globals.SlashCmdList.GOLDSTACKS
-  function game.clickMinimap(isList) -- the button on its rim, or the entry in the addon list there
-    local button = game.GoldStacksMinimapButton
-    if isList then return environment.GoldStacksMinimapClick("GoldStacks", "LeftButton") end
-    button.scripts.OnClick(button, "LeftButton", false)
-  end
-
-  writable.GoldStacksDB, writable.GoldStacksCharacterDB = true, true
-  globals.GoldStacksDB, globals.GoldStacksCharacterDB = copy(saved and saved.account), copy(saved and saved.character)
-  game.fire("ADDON_LOADED", "GoldStacks")
-  game.fire("PLAYER_ENTERING_WORLD", arrival == "login", arrival == "reload")
-
-  function game.leave()
-    game.fire("PLAYER_LEAVING_WORLD")
-    game.fire("PLAYER_LOGOUT")
-    return copy({ account = globals.GoldStacksDB, character = globals.GoldStacksCharacterDB })
-  end
-  function game.session() return globals.GoldStacksCharacterDB.session end
-  function game.history() return globals.GoldStacksDB.history end
-
-  local window = game.GoldStacksTracker
-  local barBox = window.barBox
-  game.nextFrame, game.glide, game.pass, game.countTickers = timers.callBack, glide, timers.jump, timers.countTickers
-  standIns.addTravel(game, created)
-  function game.wait(seconds) timers.wait(seconds, mouse.nextFrame) end
-
-  function game.lootCoins(copper)
-    game.fire("CHAT_MSG_MONEY", ("You loot %d Silver, %d Copper"):format(copper / SILVER, copper % SILVER), "Anna")
-  end
-  function game.loot(id, count)
-    game.fire("CHAT_MSG_LOOT", ("You receive loot: %sx%d"):format(linkOf(id), count or 1), "Anna")
-  end
-  -- How many of our frames hear of items that come
-  function game.countListeners()
-    local count = 0
-    for _, frame in ipairs(created) do
-      if frame.events.GET_ITEM_INFO_RECEIVED then count = count + 1 end
-    end
-    return count
-  end
-
-  function game.press(word)
-    for _, button in ipairs(created) do
-      if button.template == "UIPanelButtonTemplate" and button.text == word
-        and (button.parent == window.body or button.parent.parent == window.body) then
-        assert(button:IsVisible() and not button.isDisabled, word .. " cannot be pressed")
-        return button.scripts.OnClick(button, "LeftButton", false)
-      end
-    end
-    error("there is no button " .. word)
-  end
-  -- The small button in front of Total
-  function game.pressList()
-    for _, button in ipairs(created) do
-      if button.frameType == "Button" and button.width == 20 then button.scripts.OnClick(button, "LeftButton") end
-    end
-  end
-  game.toggle, game.trigger = ns.toggleTracker, standIns.newTrigger(callbacks)
-  function game.clickArrow(word) standIns.clickArrow(window, word) end
-  function game.choose(textSize)
-    globals.GoldStacksDB.textSize = textSize
-    ns.applyTextSize()
-  end
-  game.switchTSM, game.tsm = ns.switchTrackerTSM, tsm
-  -- The player gives a rarity another color in the options of the game, or the game has none for it.
-  function game.setColor(quality, color)
-    game.colors[quality] = color
-    globals.EventRegistry:TriggerEvent("ColorManager.OnColorDataUpdated")
-  end
-
-  -- What a row says, in copper, by its name
-  function game.amountOf(name)
-    for _, object in ipairs(created) do
-      local row = object.text == name and rawget(object.parent, "copper") and object.parent
-      if row and row.parent == window.body then
-        local copper = 0
-        for _, coin in ipairs({ "gold", "silver", "copper" }) do
-          copper = copper + (tonumber((row[coin].text or ""):match("^(%d+)c$")) or 0)
-        end
-        return copper
-      end
-    end
-  end
-  function game.amounts() -- coins, items and Total
-    return game.amountOf("Coins") .. " " .. game.amountOf("Items") .. " " .. game.amountOf("Total")
-  end
-
-  -- A saved session in the tracker
-
-  game.saved = standIns.findSaved(created, window)
-  -- The player clicks on a session in the history, which has to be open. place: in the saved list
-  function game.clickSaved(place)
-    local row = assert(game.GoldStacksHistory.list:FindFrame(game.history()[place]), "this session is not in sight")
-    mouse.move(row, 0, -20) -- not in its middle, where the X of it may be
-    expectEqual("what hears of a click on a row", mouse.click(), row)
-    mouse.leave()
-  end
-  -- The zones of the rows there that are lit
-  function game.litRows()
-    local lit = {}
-    for _, row in ipairs(game.GoldStacksHistory.list.getRows()) do
-      if row.strip:IsVisible() then table.insert(lit, row.zone.text) end
-    end
-    return table.concat(lit, ", ")
-  end
-  function game.deleteSaved(place)
-    local row = game.GoldStacksHistory.list:FindFrame(game.history()[place])
-    row.delete.scripts.OnClick(row.delete, "LeftButton", false)
-    game.box.press("Delete")
-  end
-  function game.escape()
-    for _, name in ipairs(game.specialFrames) do game[name]:Hide() end
-  end
-
-  -- Everything that the player reads in the tracker, line by line from the top, each from left to right. Behind a name
-  -- stands "(gray)" if it is. At the end the buttons in sight, and "light" if there is any, behind the number or at a
-  -- row. Without the list at a piece.
-  function game.readTracker()
-    local lines, byMiddle, more = {}, {}, {}
-    local function isIn(object)
-      while object and object ~= game.list do
-        if object == window then return true end
-        object = rawget(object, "parent")
-      end
-      return false
-    end
-    for _, object in ipairs(created) do
-      if object.template == "UIPanelButtonTemplate" and isIn(object) and object:IsVisible() then
-        table.insert(more, "[" .. object.text .. "]")
-      elseif object.text and object.text ~= "" and object.font and object:IsVisible() and isIn(object) then
-        local left, _, top, bottom = edgesOf(object)
-        local middle = math.floor((top + bottom) / 2 + 0.5)
-        if not byMiddle[middle] then
-          byMiddle[middle] = { middle = middle }
-          table.insert(lines, byMiddle[middle])
-        end
-        local isGray = object.font == "GoldStacksFontDisable"
-        table.insert(byMiddle[middle], { left = left, text = object.text:gsub("|4(.-):.-;", "%1")
-          .. (isGray and " (gray)" or "") })
-      end
-      local strip = object.isPlaying and object.parent
-      if strip and strip.covers and rawget(strip.covers, "columns") then table.insert(more, "light") end
-    end
-    if window.light:IsVisible() then table.insert(more, "light") end
-    table.sort(lines, function(one, other) return one.middle > other.middle end)
-    for index, line in ipairs(lines) do
-      table.sort(line, function(one, other) return one.left < other.left end)
-      for number, part in ipairs(line) do line[number] = part.text end
-      lines[index] = table.concat(line, " ")
-    end
-    table.insert(lines, table.concat(more, " "))
-    return table.concat(lines, "\n")
-  end
-  -- Left and top of the tracker on the screen, then its size
-  function game.place()
-    local left, right, top, bottom = edgesOf(window)
-    return ("%g %g, %g %g"):format(left, top, right - left, top - bottom)
-  end
-  -- The player drags it: left and top from the lower left corner of the screen
-  function game.drag(left, top)
-    window.scripts.OnDragStart(window, "LeftButton")
-    window.points = { TOPLEFT = { relativeTo = uiParent, relativePoint = "BOTTOMLEFT", x = left, y = top } }
-    window.scripts.OnDragStop(window)
-  end
-  -- What the button at the minimap says while the player points at it
-  function game.pointAtMinimap()
-    local button = game.GoldStacksMinimapButton
-    button.scripts.OnEnter(button)
-    local text = tooltip.text:gsub("|4(.-):.-;", "%1")
-    button.scripts.OnLeave(button)
-    return text
-  end
-  function game.takeSounds()
-    local sounds = table.concat(game.sounds, " ")
-    game.sounds = {}
-    return sounds
-  end
-
-  -- The bar
-
-  local bars, areas, veilStrips, stripes, pausedText = {}, {}, {}, nil, nil
-  for _, object in ipairs(created) do
-    if object.color == VEIL then table.insert(veilStrips, object) end
-    if object.parent == barBox and object.edge then table.insert(bars, object) end
-    if object.parent == barBox and object.takesMouse then table.insert(areas, object) end
-    if object.atlas == "RaidFrame-Shield-Overlay" and object.parent.parent == barBox then stripes = object end
-    if object.text == "Paused" and object.parent.parent == barBox then pausedText = object end
-  end
-  table.sort(bars, function(one, other) return one:GetFrameLevel() > other:GetFrameLevel() end)
-  for index, bar in ipairs(bars) do
-    for _, object in ipairs(created) do
-      if object.parent == bar and object.color == "1 1 1 0.3" then bar.light = object end
-    end
-    assert(index == 1 or bar:GetFrameLevel() < bars[index - 1]:GetFrameLevel(), "two bars of one level")
-  end
-  expectEqual("how many bars there are", #bars, #NAMES)
-  expectEqual("how many frames hear the mouse there", #areas, #NAMES)
-
-  local function describe(color, brightness)
-    return table.concat({ color[1] * brightness, color[2] * brightness, color[3] * brightness }, " ")
-  end
-  -- Left and right end of a part, from the left end of the bar
-  local function endsOf(object)
-    local left, right = edgesOf(object)
-    local start = edgesOf(barBox) + BOX_INSET
-    return left - start, right - start
-  end
-
-  -- What the player sees in the bar at this moment: the name and the right end of each piece from the left, "" for an
-  -- empty bar. Also of one that has only begun to grow, and of one that has not gone yet. The color says which piece it
-  -- is. Stops the test at whatever cannot be right, also in the middle of a glide.
-  -- game.lit is the name of the piece that the player points at or whose list is open, nil for none. All others are
-  -- dark then, and while the session is paused that one has its full color.
-  function game.look()
-    assert(barBox:IsVisible(), "there is no bar")
-    glide(0)
-    local barWidth = window.width - WINDOW_AROUND_BAR
-    local isPaused = not game.saved.frame:IsVisible() and game.session().runningSince == nil
-    local function getBrightness(name) return isPaused and name ~= game.lit and PAUSED or 1 end
-    expectEqual("the word Paused", pausedText:IsVisible(), isPaused)
-
-    -- The pieces that stay, how all in sight read, and the end of the one before: where it is by now, where it will be
-    local there, texts, last, lastValue = {}, {}, 0, 0
-    for index, bar in ipairs(bars) do
-      local color = index == 1 and COIN_COLOR or index == #NAMES and UNKNOWN_COLOR or game.colors[index - 2]
-        or { 1, 1, 1 }
-      expectEqual("the color of " .. NAMES[index], bar.barColor, describe(color, getBrightness(NAMES[index])))
-      local left, right = endsOf(bar.filling)
-      expectNear("where the bar begins", left, 0)
-      assert(bar.filling.mask == barBox.mask and right <= barWidth + 1e-6, "a bar beyond its box: " .. NAMES[index])
-      assert(right >= last - 1e-6, "a piece that ends before the one before: " .. NAMES[index])
-      assert(bar:IsVisible() and (bar.alpha or 1) == 1, "a bar that is not there")
-      assert(bar.value >= lastValue, "a piece that will end before the one before: " .. NAMES[index])
-      if bar.value > lastValue then
-        table.insert(there, { name = NAMES[index], bar = bar, left = last, right = right })
-      end
-      if bar.value > lastValue or right > last + 1e-6 then
-        table.insert(texts, ("%s %.1f"):format(NAMES[index], right))
-      end
-      last, lastValue = right, bar.value
-      assert(pausedText.parent:GetFrameLevel() > bar:GetFrameLevel(), "a bar can hide the word Paused")
-    end
-
-    local places = {}
-    for index, piece in ipairs(there) do
-      -- The dark line in the end of a piece and the light one behind it, above the next piece
-      local hasNext = there[index + 1] ~= nil
-      local edge, light = piece.bar.edge, piece.bar.light
-      assert(edge:IsShown() == hasNext and light:IsShown() == hasNext, "the lines behind " .. piece.name)
-      if hasNext then
-        edge.points.TOPLEFT, light.points.TOPRIGHT = nil, nil -- each hangs on one side and has a width
-        local edgeLeft, edgeRight = endsOf(edge)
-        local lightLeft, lightRight = endsOf(light)
-        assert(edge.color == "0 0 0", "the dark line")
-        expectNear("the dark line begins", edgeLeft, piece.right - 2)
-        expectNear("the dark line ends", edgeRight, piece.right)
-        expectNear("the light line begins", lightLeft, piece.right)
-        expectNear("the light line ends", lightRight, piece.right + 1)
-      end
-      -- The frame that hears the mouse, where the piece will be. The outer two reach to the ends of the box.
-      places[index] = {
-        index == 1 and -BOX_INSET or there[index - 1].bar.value * barWidth,
-        hasNext and piece.bar.value * barWidth or barWidth + BOX_INSET,
-      }
-    end
-
-    -- The stripes lie over the last bar from the end of the one before, and without that piece they have no width.
-    local stripesLeft, stripesRight = endsOf(stripes)
-    assert(stripes.parent == bars[#bars] and stripes:IsVisible(), "the stripes go with the last bar")
-    expectNear("the stripes begin", stripesLeft, (select(2, endsOf(bars[#bars - 1].filling))))
-    expectNear("the stripes end", stripesRight, last)
-    assert(stripes.tilesAcross and stripes.tilesDown and stripes.wraps == "REPEAT REPEAT", "the stripes are stretched")
-    assert(not stripes.usesItsSize and stripes.mask == barBox.mask, "the stripes reach out of the bar")
-    expectEqual("how bright the stripes are", stripes.tint, describe({ 1, 1, 1 }, getBrightness("unknown")))
-
-    -- The veil leaves the piece free that is pointed at, and covers everything else.
-    local litPiece
-    for _, piece in ipairs(there) do
-      if piece.name == game.lit then litPiece = piece end
-    end
-    assert(litPiece or not game.lit, "there is no piece " .. tostring(game.lit))
-    local veiled = {}
-    for _, strip in ipairs(veilStrips) do
-      expectEqual("whether there is a veil", strip.parent:IsVisible(), litPiece ~= nil and not isPaused)
-      assert(strip.mask == barBox.mask, "the veil reaches out of the bar")
-      assert(strip.parent:GetFrameLevel() > bars[1]:GetFrameLevel(), "the veil lies below the bar")
-      assert((strip.parent.alpha or 1) == 1, "the veil needs its motion to be seen")
-      if strip:IsVisible() then
-        local left, right = endsOf(strip)
-        table.insert(veiled, ("%.1f to %.1f"):format(left, right))
-      end
-    end
-    local expected = {}
-    if litPiece and not isPaused then
-      if litPiece ~= there[1] then table.insert(expected, ("0.0 to %.1f"):format(litPiece.left)) end
-      if litPiece ~= there[#there] then table.insert(expected, ("%.1f to %.1f"):format(litPiece.right, last)) end
-    end
-    expectEqual("what the veil covers", table.concat(veiled, ", "), table.concat(expected, ", "))
-
-    local seen = {}
-    for _, area in ipairs(areas) do
-      if area:IsVisible() then table.insert(seen, area) end
-    end
-    table.sort(seen, function(one, other) return edgesOf(one) < edgesOf(other) end)
-    expectEqual("how many pieces answer to the mouse", #seen, #there)
-    for index, area in ipairs(seen) do
-      local left, right, top, bottom = edgesOf(area)
-      local boxLeft, _, boxTop, boxBottom = edgesOf(barBox)
-      expectNear("an area begins", left - boxLeft - BOX_INSET, places[index][1])
-      expectNear("an area ends", right - boxLeft - BOX_INSET, places[index][2])
-      assert(top == boxTop and bottom == boxBottom and top - bottom == BOX_HEIGHT, "the height of an area")
-      assert(area:GetFrameLevel() > pausedText.parent:GetFrameLevel(), "something lies over an area")
-      assert(right - left >= LEAST - 1e-6, "an area that is too narrow to point at: " .. right - left)
-    end
-    game.areas = seen -- from the left
-    return table.concat(texts, ", ")
-  end
-  -- The same once everything has glided to its place
-  function game.settle()
-    glide(1)
-    return game.look()
-  end
-  function game.hasBar() return barBox:IsVisible() end
-  function game.isGliding()
-    for _, bar in ipairs(bars) do
-      if bar.filled ~= bar.value then return true end
-    end
-    return false
-  end
-
-  -- The place of a part of the tracker on the screen: left, right, top and bottom
-  game.edgesOf, game.window, game.barBox, game.uiParent, game.ns = edgesOf, window, barBox, uiParent, ns
-  game.created, game.known = created, options.items
-  -- Points at the middle of a piece, by its number from the left. Returns whether its own frame hears of it, and
-  -- whether a press there goes to the window, which can then be dragged.
-  function game.pointAtPiece(index)
-    mouse.move(game.areas[index])
-    return mouse.find("mouse") == game.areas[index], mouse.find("clicks") == window
-  end
-
-  -- The list at a piece
-
-  for _, object in ipairs(created) do
-    if object.template == "TooltipBackdropTemplate" and object.parent == window then game.list = object end
-    if object.template == "WowScrollBoxList" and object.parent.parent.parent == game.list then
-      game.scrollBox = object
-    end
-  end
-  assert(game.list.strata == "HIGH" and not game.list.isClamped, "the list can lie behind something")
-  function game.isOpen() return game.list:IsVisible() end
-
-  -- What the player reads in the list: each line from left to right, and a line break between them. Empty without one.
-  function game.read()
-    if not game.isOpen() then return "" end
-    local lines, byMiddle = {}, {}
-    local function isInList(object)
-      while object do
-        if object == game.list then return true end
-        object = rawget(object, "parent")
-      end
-      return false
-    end
-    for _, object in ipairs(created) do
-      if object.text and object.text ~= "" and object.font and object:IsVisible() and isInList(object) then
-        local left, _, top, bottom = edgesOf(object)
-        local middle = math.floor((top + bottom) / 2 + 0.5)
-        if not byMiddle[middle] then
-          byMiddle[middle] = { middle = middle }
-          table.insert(lines, byMiddle[middle])
-        end
-        table.insert(byMiddle[middle], { left = left, text = standIns.readCut(object) })
-      end
-    end
-    table.sort(lines, function(one, other) return one.middle > other.middle end)
-    for index, line in ipairs(lines) do
-      table.sort(line, function(one, other) return one.left < other.left end)
-      for number, part in ipairs(line) do line[number] = part.text end
-      lines[index] = table.concat(line, " ")
-    end
-    return table.concat(lines, "\n")
-  end
-  -- Points at a piece by its name and waits until its list is there.
-  function game.open(name)
-    if not game.isOpen() then game.lit = nil end
-    local index = 0
-    for piece in game.settle():gmatch("(%w+) [%d%.]+") do
-      index = index + 1
-      if piece == name then
-        game.pointAtPiece(index)
-        game.lit = name
-        game.wait(game.isOpen() and 0 or 0.2)
-        assert(game.isOpen(), "no list at the piece " .. name)
-        return game.read()
-      end
-    end
-    error("there is no piece " .. name .. ": " .. game.look())
-  end
-  return game
 end
 
 local function start(options)
@@ -2398,9 +1814,9 @@ eachForm(function(case, at)
   end
 end)
 
--- After a logout in the middle of it the form is that from before, and the next login shows the present.
+-- After a logout in the middle of it, form and place are those from before, and the next login shows the present.
 eachForm(function(case, at)
-  local game = startForm(case)
+  local game, _, place = startForm(case)
   local before = game.window.state.isSmall
   game.clickSaved(VALE)
   local saved = game.leave()
@@ -2414,7 +1830,19 @@ eachForm(function(case, at)
     "after a reload" .. at .. ": " .. game.readTracker())
   expectArrow("after a reload" .. at, game)
   expectEqual("small after a reload" .. at, game.window.state.isSmall == true, case.isSmall)
+  expectEqual("its place after a reload" .. at, game.place(), place)
 end)
+
+-- The same if the tracker was closed with its X before the logout: then the next opening brings it to its place.
+for _, isSmall in ipairs({ false, true }) do
+  local game, _, place = startForm({ isSmall = isSmall, isLow = true })
+  game.clickSaved(VALE)
+  clickX(game)
+  game = newGame(game.leave(), "login")
+  game.toggle()
+  expectEqual("its place after the X and a login", game.place(), place)
+  assert(game.readTracker():find("^Gold per Hour\nNo session\n"), "not the present after the X and a login")
+end
 
 -- An error in the list of loot or in the history leaves a tracker that is right, whichever way the player goes.
 for _, broken in ipairs({ "leadLoot", "markShown" }) do
@@ -2524,6 +1952,327 @@ do -- what lights up for loot in the moment of the click does not go on behind a
   expectEqual("the lights behind a saved session", countLights(), 0)
   game.press("Back")
   expectEqual("only the light of the session", countLights(), 1)
+end
+
+-- Saved sessions of an older version, whose rarities the game has to tell
+
+-- The history of an older version, which saves only the total and the lines: in Stranglethorn Vale four items with a
+-- price, and in Duskwood two, one of them the same.
+local OLD_VALE = { JAW, CLOTH, SWORD, STAFF, LETTER }
+local OLD_HISTORY = (function()
+  local game = start({ place = { "Stranglethorn Vale" } })
+  game.lootCoins(100 * SILVER)
+  for _, id in ipairs(OLD_VALE) do game.loot(id) end
+  game.pass(42 * 60)
+  game.press("Reset")
+  game.walk("Duskwood")
+  save(game, 30, 20 * SILVER, { [SWORD] = 1, [CROWN] = 1 })
+  local saved = game.leave()
+  for _, entry in ipairs(saved.account.history) do
+    entry.coins, entry.hasShare, entry.raritySums, entry.itemSums = nil, nil, nil, nil
+  end
+  return saved
+end)()
+local OLD_TEXT = "Saved Session\n30000c per hour\nStranglethorn Vale\n%s12/21/26 42 Min Anna\nCoins 10000c\n"
+  .. "Items 10000c 1000c\nSell Price\nTotal 20000c 1000c\nNo session running\n[Back]"
+local ASKING, TOLD = OLD_TEXT:format("Retrieving item information\n"), OLD_TEXT:format("")
+local OLD_BAR = "Coins 102.9, Poor 123.4, Common 144.0, Rare 174.9, Epic 216.0"
+local OLD_DUSKWOOD_BAR = "Coins 43.2, Rare 108.0, Legendary 216.0"
+
+-- A login with that history, which is open then. saved: another one, left out for that. options: as for newGame, but
+-- the game knows no item yet if unloaded is left out
+local function startOlder(options, saved)
+  options = options or {}
+  if not options.unloaded then
+    options.unloaded = { [CROWN] = true }
+    for _, id in ipairs(OLD_VALE) do options.unloaded[id] = true end
+  end
+  local game = newGame(saved or OLD_HISTORY, "login", options)
+  game.wait(4) -- until nothing of the login is left
+  game.press("History")
+  game.takeSounds()
+  return game
+end
+local function expectAsking(name, game)
+  expectEqual(name .. ", what the tracker says", game.readTracker(), ASKING)
+  assert(not game.hasBar(), name .. ": there is a bar")
+  expectEqual(name .. ", who hears of items", game.countListeners(), 1)
+end
+local function expectTold(name, game, bar)
+  expectEqual(name .. ", what the tracker says", game.readTracker(), TOLD)
+  assert(not game.isGliding(), name .. ": the bar glides")
+  expectEqual(name .. ", the bar", game.look(), bar or OLD_BAR)
+  expectEqual(name .. ", who hears of items", game.countListeners(), 0)
+end
+-- Nothing that was told has got into the history, whatever was clicked.
+local function expectSaved(name, game, history)
+  expectEqual(name .. ", what is saved", standIns.describe(game.leave().account.history),
+    standIns.describe(history or OLD_HISTORY.account.history))
+end
+
+for _, isInside in ipairs({ false, true }) do -- at once: the game knows all of them, or tells each inside the question
+  local game = startOlder({ unloaded = not isInside and {} or nil, onAsk = isInside and function(asking, id)
+    if asking.unloaded[id] then asking.answer(id) end
+  end })
+  game.clickSaved(VALE)
+  expectTold("told at once", game)
+  for _, id in ipairs(OLD_VALE) do
+    expectEqual("questions for item " .. id, game.asked[id], isInside and 2 or 1)
+  end
+  game.wait(10)
+  expectTold("told at once, later", game)
+  expectEqual("its list", game.open("Rare"), "Rare 14% 3000c\nSell Price\nItem 4 3000c")
+  game.mouse.leave()
+  game.wait(1)
+  game.lit = nil
+  game.clickSaved(DUSKWOOD)
+  expectEqual("the bar of the other one", game.look(), OLD_DUSKWOOD_BAR)
+  game.press("Back")
+  expectSaved("told at once", game)
+end
+
+do -- after one second: the bar comes with the last answer
+  local game = startOlder()
+  game.clickSaved(VALE)
+  expectEqual("the sounds of the click", game.takeSounds(), "on")
+  expectAsking("right after the click", game)
+  game.wait(1)
+  for _, id in ipairs({ SWORD, JAW, LETTER, STAFF }) do
+    game.answer(id)
+    game.nextFrame()
+    expectAsking("item " .. id .. " has come", game)
+  end
+  game.answer(BELT) -- for somebody else
+  game.nextFrame()
+  expectAsking("another item has come", game)
+  game.answer(CLOTH)
+  game.nextFrame()
+  expectTold("all have come", game)
+  game.wait(10)
+  expectTold("all have come, later", game)
+  game.press("Back")
+  game.clickSaved(VALE)
+  expectTold("the next click", game)
+  expectEqual("the next click asks anew", game.asked[CLOTH], 4) -- twice, when it came, and now
+  expectSaved("after one second", game)
+end
+
+do -- never and after six seconds: the bar comes after five, and what comes later is for the next click
+  local game = startOlder()
+  game.clickSaved(VALE)
+  for _, id in ipairs({ JAW, CLOTH, STAFF, LETTER }) do game.answer(id) end
+  game.wait(4.9)
+  expectAsking("after 4.9 seconds", game)
+  game.wait(0.1)
+  local WITHOUT_SWORD = "Coins 102.9, Poor 123.4, Common 144.0, Epic 185.1, unknown 216.0"
+  expectTold("after five seconds", game, WITHOUT_SWORD)
+  expectEqual("the list at the striped piece", game.open("unknown"), "Items 14% 3000c\nSell Price\n"
+    .. "Looted before GoldStacks kept the rarity.")
+  game.wait(1)
+  game.answer(SWORD)
+  game.wait(1)
+  expectEqual("the bar after six seconds", game.look(), WITHOUT_SWORD)
+  game.mouse.leave()
+  game.wait(1)
+  game.lit = nil
+  expectTold("an answer after six seconds", game, WITHOUT_SWORD)
+  game.clickSaved(VALE)
+  game.clickSaved(VALE)
+  expectTold("the next click", game)
+  expectSaved("after six seconds", game)
+end
+
+do -- refused: nobody waits for those, and the next click asks for them again
+  local game = startOlder()
+  game.clickSaved(VALE)
+  game.answer(SWORD, true)
+  game.answer(LETTER, true)
+  game.nextFrame()
+  expectAsking("two are refused", game)
+  for _, id in ipairs({ JAW, CLOTH, STAFF }) do game.answer(id) end
+  game.nextFrame()
+  expectTold("and the others come", game, "Coins 102.9, Poor 123.4, Common 144.0, Epic 185.1, unknown 216.0")
+  game.press("Back")
+  game.clickSaved(VALE)
+  expectAsking("the next click asks again", game)
+  game.answer(SWORD)
+  game.answer(LETTER)
+  game.nextFrame()
+  expectTold("then they come", game)
+  for _, id in ipairs(OLD_VALE) do game.unloaded[id] = true end
+  game.clickSaved(VALE)
+  game.clickSaved(VALE)
+  for _, id in ipairs(OLD_VALE) do game.answer(id, true) end
+  game.nextFrame()
+  expectTold("all are refused", game, "Coins 102.9, unknown 216.0")
+  expectSaved("refused", game)
+end
+
+-- Away while the game is asked: neither an answer nor the end of the five seconds changes anything then. And what the
+-- tracker shows next has its own five seconds.
+for name, leave in pairs({
+  ["a second click"] = function(game) game.clickSaved(VALE) end,
+  ["Back"] = function(game) game.press("Back") end,
+  ["the arrow"] = function(game) game.clickArrow("Minimize") end,
+  ["the X"] = clickX,
+  ["a deletion"] = function(game) game.deleteSaved(VALE) end,
+  ["a cleared history"] = function(game) game.clear() end,
+}) do
+  for _, comesInThisFrame in ipairs({ false, true }) do
+    local game = startOlder()
+    local before = game.readTracker()
+    game.clickSaved(VALE)
+    game.wait(3)
+    if comesInThisFrame then game.answer(SWORD) end
+    leave(game)
+    expectEqual("who hears of items after " .. name, game.countListeners(), 0)
+    for _, id in ipairs(OLD_VALE) do game.answer(id) end
+    game.wait(6)
+    if name == "the X" then game.toggle() end
+    if name == "the arrow" then game.clickArrow("Maximize") end
+    expectEqual("the present after " .. name, game.readTracker(), before)
+    assert(not game.hasBar(), "a bar without a session after " .. name)
+    if name ~= "a cleared history" and name ~= "a deletion" then expectSaved(name, game) end
+  end
+end
+
+do -- from one older session to another: each has its own questions, its own answers and its own five seconds
+  local game = startOlder()
+  game.clickSaved(VALE)
+  game.wait(1)
+  -- The game refuses the sword. In the same frame the player clicks on a session that asks for it too.
+  game.answer(SWORD, true)
+  game.clickSaved(DUSKWOOD)
+  local read = game.readTracker()
+  assert(read:find("\nDuskwood\nRetrieving item information\n", 1, true), "the second session: " .. read)
+  game.nextFrame()
+  game.answer(CROWN)
+  game.wait(4.9)
+  expectEqual("the refusal was for the session before", game.readTracker(), read)
+  assert(not game.hasBar(), "the five seconds of the session before")
+  for _, id in ipairs({ JAW, CLOTH, STAFF, LETTER }) do game.answer(id) end
+  game.nextFrame()
+  expectEqual("answers for the session before", game.readTracker(), read)
+  game.answer(SWORD)
+  game.nextFrame()
+  expectEqual("the bar of the second one", game.look(), OLD_DUSKWOOD_BAR)
+  game.clickSaved(VALE)
+  expectTold("the first one again", game)
+  expectSaved("from one to another", game)
+end
+
+do -- the present session of an older version waits for the same items
+  local both = copy(OLD_HISTORY)
+  both.character.session = copy(OLDER).character.session
+  local game = startOlder(nil, both)
+  game.clickSaved(VALE)
+  for _, id in ipairs(OLD_VALE) do game.answer(id) end
+  game.nextFrame()
+  expectEqual("the bar of the saved one", game.look(), OLD_BAR)
+  expectEqual("who hears of items", game.countListeners(), 0)
+  game.press("Back")
+  expectEqual("the bar of the present one", game.look(), OLD_LOOT)
+  expectSaved("both wait", game)
+end
+
+do -- whatever draws the tracker meanwhile leaves the words there, and a hidden interface does not stop the five seconds
+  local game = startOlder()
+  game.clickSaved(VALE)
+  game.choose("gigantic")
+  expectAsking("at 200%", game)
+  local left, right = game.edgesOf(game.saved.sentence)
+  local contentLeft, contentRight = game.edgesOf(game.window.content)
+  assert(left >= contentLeft - 1e-6 and right <= contentRight + 1e-6, "the words reach out of the window")
+  game.choose(nil)
+  expectAsking("at 100% again", game)
+  game.uiParent:Hide()
+  game.wait(2)
+  game.uiParent:Show()
+  expectAsking("the interface is back", game)
+  game.uiParent:Hide()
+  game.wait(4)
+  game.uiParent:Show()
+  expectTold("the interface is back after five seconds", game, "Coins 102.9, unknown 216.0")
+  expectSaved("meanwhile", game)
+end
+
+do -- an item without a number, which no answer could be told from, and one whose items are not kept any more
+  local saved = startSaved():leave()
+  saved.account.history[VALE].itemSums["battlepet:39"] = "? 5000 0 1"
+  saved.account.history[VALE].copper = 35000
+  saved.account.history[DUSKWOOD].itemSums = nil
+  local game = startOlder({}, saved)
+  game.clickSaved(VALE)
+  expectEqual("an item without a number", game.look(), "Coins 61.7, Poor 123.4, Uncommon 185.1, unknown 216.0")
+  game.clickSaved(DUSKWOOD)
+  expectEqual("without items", game.look(), "Coins 216.0")
+  expectEqual("nobody waits", game.countListeners(), 0)
+  expectSaved("nothing to ask", game, saved.account.history)
+end
+
+do -- lines that do not tell everything: more than the list has kept, one that is damaged, and another sum
+  for name, damage in pairs({
+    ["more than 1,000 finds"] = function(entry) entry.isCut = true end,
+    ["a line that is lost"] = function(entry) table.remove(entry.lines, 2) end,
+    ["a line that cannot be read"] = function(entry) entry.lines[2] = "damaged" end,
+    ["another sum"] = function(entry) entry.copper = entry.copper + 1 end,
+  }) do
+    local saved = copy(OLD_HISTORY)
+    damage(saved.account.history[VALE])
+    local game = startOlder(nil, saved)
+    game.clickSaved(VALE)
+    local read = game.readTracker()
+    assert(read:find("\nStranglethorn Vale\nAn older version saved only the total.\n.*\nCoins %(gray%)\n"
+      .. "Items %(gray%)\nSell Price\nTotal 20000c 1000c"), name .. ": " .. read)
+    expectEqual("no question for " .. name, next(game.asked), nil)
+    expectSaved(name, game, saved.account.history)
+  end
+end
+
+do -- it has its bar as long as it has its lines: 20 newer sessions take them away
+  local game = startOlder({ unloaded = {} })
+  local entry = game.history()[VALE]
+  for index = 1, 20 do
+    if index < 20 then
+      game.clickSaved(index + 1)
+      expectEqual("the bar before session " .. index, game.look(), OLD_BAR)
+      game.press("Back")
+    end
+    save(game, 1, index)
+    game.press("History")
+    game.press("History")
+    game.GoldStacksHistory.list:ScrollToElementData(entry)
+  end
+  assert(not entry.lines, "the session still has its lines")
+  game.clickSaved(22)
+  assert(game.readTracker():find("\nAn older version saved only the total.\n", 1, true), "without its lines")
+  -- The list of its loot says what it has always said.
+  game.pressList()
+  local texts = {}
+  for _, object in ipairs(game.created) do
+    if object.text and object:IsVisible() and object.text:find("loot list") then table.insert(texts, object.text) end
+  end
+  expectEqual("the list of loot", table.concat(texts, ", "),
+    "This loot list was deleted. Only your last 20 sessions keep theirs.")
+end
+
+-- An error in these questions costs the rarities and nothing else: tracker, list of loot and history are right.
+for _, name in ipairs({ "askItem", "awaitItems", "askRarities", "setRarity", "getUnknownItems" }) do
+  local game = startOlder({ unloaded = {} })
+  local original = game.ns[name]
+  game.ns[name] = function() error("broken by the test") end
+  local isWithoutError, message = pcall(game.clickSaved, VALE)
+  assert(not isWithoutError and message:find("broken by the test", 1, true), "no error with a broken " .. name)
+  game.mouse.leave()
+  expectEqual("the tracker with a broken " .. name, game.readTracker(), TOLD)
+  expectEqual("the bar with a broken " .. name, game.look(), "Coins 102.9, unknown 216.0")
+  expectEqual("the lit row with a broken " .. name, game.litRows(), "Stranglethorn Vale")
+  game.press("Back")
+  expectEqual("no row is lit with a broken " .. name, game.litRows(), "")
+  game.ns[name] = original
+  game.clickSaved(VALE)
+  expectTold("the next click after a broken " .. name, game)
+  expectSaved("a broken " .. name, game)
 end
 
 print("rarity_test: ok")

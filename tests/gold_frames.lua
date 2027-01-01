@@ -148,6 +148,7 @@ function standIns.newMouseOnTop(created, Own, edgesOf, moveMouse)
 
   local TAKES = { mouse = "takesMouse", clicks = "takesClicks", wheel = "takesWheel" }
   function mouse.find(what)
+    if not mouse.x then return end
     local found, strata
     for _, object in ipairs(created) do
       if rawget(object, TAKES[what]) and object:IsVisible() and isIn(object)

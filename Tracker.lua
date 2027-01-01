@@ -507,8 +507,7 @@ end
 
 local function drawSaved()
   drawMeanwhile()
-  local entry, loot = view.entry, view.loot
-  tracker.barBox:SetShown(loot ~= nil)
+  local entry = view.entry
   drawBar(true)
 
   local coinsAmount, itemsAmount, total, second = getAmounts()
@@ -518,10 +517,18 @@ local function drawSaved()
   if showsSecond then
     drawSavedRow(secondRow, second)
   end
-  drawItemsNote(loot and not itemsAmount and ONLY_COINS or nil, not itemsAmount)
+  drawItemsNote(view.loot and not itemsAmount and ONLY_COINS or nil, not itemsAmount)
   secondLine.sum:SetAlpha(1) -- an item of the present session may be loading
   drawSecondLine(showsSecond and second and GetMoneyString(ns.getRate(second, entry.seconds), true) or nil)
   view.draw(formatRate(entry))
+end
+
+-- After the game has told rarities of a saved session, and while it is asked for them
+local function drawSavedBar()
+  if tracker:IsVisible() then
+    drawBar(true)
+    view.drawBarRoom()
+  end
 end
 
 -- Sets everything, so that nothing is left over from the state before, no motion either, and no open list at the bar.
@@ -915,6 +922,13 @@ end
 local toggleWindow
 toggleWindow, measureInPlace = ns.connectWindow(tracker, measureAndDraw, writeDetails, hasDetails)
 tracker:HookScript("OnDragStart", rarityList.close) -- not before, because the window has just got its own handler
+-- A small window can stand higher up than it belongs: for a saved session it was large at the lower edge of the screen,
+-- and then came a logout. The first measuring after a login only gives it its size, so it needs a second one.
+tracker:HookScript("OnShow", function()
+  if tracker.state.isSmall and tracker.state.top then
+    measureInPlace()
+  end
+end)
 CVarCallbackRegistry:RegisterCallback("colorblindMode", measureAndDraw, tracker)
 
 -- A saved session in the tracker: every way in and out. First what the tracker shows changes, then its window, and only
@@ -971,6 +985,7 @@ function ns.toggleSaved(entry)
   tracker:Raise()
   ns.leadLoot(entry)
   ns.markShown()
+  view.askRarities(drawSavedBar) -- last, so that an error in it costs only colors
 end
 
 -- After the player has deleted this entry from the history: its amounts go at once, and if the tracker shows it, that
@@ -1068,40 +1083,17 @@ local function reopenLines()
   measureAndDraw()
 end
 
--- Asks the game for the rarity of each item in the session that an older version has counted without it, and notes what
--- it tells, now or later. Each is asked for once, and until it comes it belongs to the striped piece of the bar.
+-- Asks the game for the rarity of each item in the session that an older version has counted without it. Until that
+-- comes, the item belongs to the striped piece of the bar.
 local function askRarities()
-  local waiting = {} -- [item] = its number
-  for _, item in ipairs(ns.getUnknownItems(session)) do
-    waiting[item] = tonumber(item:match("^item:(%d+)")) -- nil if it has none: no answer could be told from others
+  local hasNew = ns.askRarities(tracker, session, function(hasMore)
+    if hasMore and showsPresent() then
+      drawBar()
+    end
+  end)
+  if hasNew and showsPresent() then
+    drawBar(true)
   end
-  if not next(waiting) then return end
-
-  -- answers: from ns.awaitItems, left out for the first time, when all of them are asked for
-  local function ask(answers)
-    local hasNew = false
-    for item, itemID in pairs(waiting) do
-      local isDone = answers and answers[itemID] ~= nil -- also one that the game refuses
-      if not answers or answers[itemID] then
-        local _, quality = ns.askItem(item)
-        if quality then
-          ns.setRarity(session, item, quality)
-          hasNew, isDone = true, true
-        end
-      end
-      if isDone then
-        waiting[item] = nil
-      end
-    end
-    if not next(waiting) then
-      ns.awaitItems(tracker)
-    end
-    if hasNew and showsPresent() then
-      drawBar(not answers)
-    end
-  end
-  ns.awaitItems(tracker, ask)
-  ask()
 end
 
 -- PLAYER_ENTERING_WORLD comes after ADDON_LOADED, so the saved tables are there by then.

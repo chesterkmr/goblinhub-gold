@@ -1,4 +1,4 @@
--- This file is the same in all GoblinHub addons that have it.
+-- This file is the same in all our addons that have it.
 --
 -- What all prices from the addon TradeSkillMaster, TSM for short, have alike on the screen: the word "Auction" in front
 -- of them, what pointing at it says, the credit, and the notes beside the switch "Auction prices" in the options.

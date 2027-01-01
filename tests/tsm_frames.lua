@@ -1,4 +1,4 @@
--- This file is the same in all GoblinHub addons that have it.
+-- This file is the same in all our addons that have it.
 --
 -- What more the tests of prices need, added to the stand-ins of own_frames.lua: what the game tells of an item, and the
 -- addon TradeSkillMaster.

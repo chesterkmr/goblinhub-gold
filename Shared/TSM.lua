@@ -1,4 +1,4 @@
--- This file is the same in all GoblinHub addons that have it.
+-- This file is the same in all our addons that have it.
 --
 -- Asks the addon TradeSkillMaster, TSM for short, what an item is worth in the auction house, and says whether it has
 -- prices at all. The only file that asks TSM or asks the game about it. It draws nothing and listens to nothing.

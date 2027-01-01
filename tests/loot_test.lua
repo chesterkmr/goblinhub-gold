@@ -22,7 +22,8 @@ local FONT_HEIGHTS = {
 }
 
 local TITLE = "Session Loot"
-local NOTHING_YET, NO_SESSION = "Nothing looted yet.", "No session. Press Start in the gold tracker."
+local NOTHING_YET = "Nothing looted yet."
+local NO_SESSION = "No session / Press Start in the gold tracker." -- alone in the window, see standIns.readWords
 -- The list button in the tracker, as game.button tells it, while the list shows what belongs to it, and otherwise
 local PRESSED_IN, AT_REST = "Down, gold, moved by 1, framed", "Up, gold, moved by 0"
 local NO_LIST = "There is no loot list for this session."
@@ -463,6 +464,12 @@ local function newGame(options)
     pointer.move(({ word = window.secondLine.name, sum = window.secondLine.sum, line = window.secondLine,
       head = secondHead, ["vendor head"] = vendorHead })[what], right, down)
   end
+  -- To where the line below the number or the second head would be, also while it is not there
+  function game.moveToRoomOf(what)
+    local left, right, top, bottom = edgesOf(what == "line" and window.secondLine or secondHead)
+    pointer.move(window, (left + right - window:GetLeft() - window:GetRight()) / 2,
+      (window:GetTop() + window:GetBottom() - top - bottom) / 2)
+  end
   game.nextMouse = pointer.nextFrame -- what the mouse is on by now hears of it
   -- Whether a click or a drag where the mouse is goes to the window itself
   function game.reachesWindow() return pointer.find(true) == window end
@@ -510,9 +517,21 @@ local function newGame(options)
   end
 
   -- The number, the line "Auction", then what stands in the two lines below, and last whether the sums are pale and
-  -- whether there is no light.
+  -- whether there is no light. Without a session only the words: then nothing else is in the window.
   function game.top()
     expectEqual("the title", window.title.text, TITLE)
+    local words = standIns.readWords(window)
+    for _, line in ipairs({ window.upperLine, window.lowerLine }) do
+      expectEqual("a thin line", line:IsVisible(), not words)
+    end
+    if words then
+      for _, object in ipairs({ window.secondLine, facts, vendorHead, secondHead, newButton, window.light }) do
+        assert(not object:IsVisible(), "something stands beside the words")
+      end
+      expectEqual("the texts beside the words", zone.text .. started.text .. sentence.text .. note.text, "")
+      expectEqual("the lines beside the words", #list.getRows(), 0)
+      return words
+    end
     local parts = { window.number.text }
     if window.secondLine:IsVisible() then table.insert(parts, readSecondLine(window)) end
     table.insert(parts, standIns.readZone(zone, created).words)
@@ -813,10 +832,14 @@ local function newGame(options)
         expectEqual(at .. ", the end", ("%.3f"):format(math.abs(right - innerRight)), "0.000")
       end
     end
-    for what, text in pairs({ note = note, sentence = sentence, start = started }) do
-      expectEqual(("%s, middle of the %s"):format(name, what),
-        ("%.3f"):format(math.abs(text:GetLeft() + text:GetRight() - innerLeft - innerRight - 18)), "0.000")
-      assert(text:GetLeft() >= innerLeft and text:GetRight() <= innerRight + 18, name .. ": " .. what .. " is cut off")
+    for what, text in pairs({ note = note, sentence = sentence, start = started, ["first line"] = window.words.first,
+      ["line below it"] = window.words.sentence }) do
+      if text.points then -- the words have a place only once they were needed
+        expectEqual(("%s, middle of the %s"):format(name, what),
+          ("%.3f"):format(math.abs(text:GetLeft() + text:GetRight() - innerLeft - innerRight - 18)), "0.000")
+        assert(text:GetLeft() >= innerLeft and text:GetRight() <= innerRight + 18,
+          name .. ": " .. what .. " is cut off")
+      end
     end
   end
   return game
@@ -1434,6 +1457,14 @@ local function expectState(name, game, top, sentenceText, noteText, rows)
     WIDTH + (hasSecond and SECOND_COLUMN or 0) .. " " .. HEIGHT + (hasSecond and SECOND_LINE or 0))
   game.expectFit(name)
 end
+-- Without a session. hasSecond: whether there is room for the second values
+local function expectNoSession(name, game, hasSecond)
+  expectEqual(name .. ", the words", game.top(), NO_SESSION)
+  expectEqual(name .. ", the size", game.size(),
+    WIDTH + (hasSecond and SECOND_COLUMN or 0) .. " " .. HEIGHT + (hasSecond and SECOND_LINE or 0))
+  expectEqual(name .. ", the button", game.button(), PRESSED_IN)
+  game.expectFit(name)
+end
 
 for _, hasTSM in ipairs({ false, true }) do
   local at = hasTSM and " with TSM" or ""
@@ -1442,8 +1473,7 @@ for _, hasTSM in ipairs({ false, true }) do
   end
   local game = newGame({ hasTSM = hasTSM })
   game.clickList()
-  expectState("no session" .. at, game, sums("--") .. " |  | no light", NO_SESSION, "")
-  expectEqual("no session, the button" .. at, game.button(), "Down, gold, moved by 1, framed")
+  expectNoSession("no session" .. at, game, hasTSM)
   -- Start begins a new list in it.
   game.press("Start")
   expectState("just started" .. at, game, sums("0c") .. "Running | Started 12/21/26, 12:00:00", NOTHING_YET, "")
@@ -1458,9 +1488,8 @@ for _, hasTSM in ipairs({ false, true }) do
 
   -- "Reset that saves nothing"
   game.press("Reset")
-  expectState("reset that saves nothing" .. at, game, sums("--") .. " |  | no light", NO_SESSION, "")
+  expectNoSession("reset that saves nothing" .. at, game, hasTSM)
   expectEqual("the tracker after it" .. at, game.readTracker():match("^[^|]+"), "Not saved / It was under one minute. ")
-  expectEqual("the button after it" .. at, game.button(), "Down, gold, moved by 1, framed")
 
   -- "Reset that saves": the same lines, now those of the saved session
   game.press("Start")
@@ -1573,9 +1602,31 @@ for _, hasTSM in ipairs({ false, true }) do
   -- Nothing was saved: the button leads to the words that there is no session.
   game = play(40)
   game.clickList()
-  expectState("opened after a reset that saved nothing" .. at, game,
-    hasTSM and "-- | Auction -- |  |  | no light" or "-- |  |  | no light", NO_SESSION, "")
-  expectEqual("the button without a session" .. at, game.button(), PRESSED_IN)
+  expectNoSession("opened after a reset that saved nothing" .. at, game, hasTSM)
+end
+
+do -- Auction prices are switched while the list says that there is no session. Only its size changes, and with Start
+  -- everything is there at once.
+  local game = newGame({ hasTSM = true })
+  game.clickList()
+  for _ = 1, 2 do
+    for _, isOn in ipairs({ true, false }) do
+      game.switchTSM(isOn)
+      expectNoSession("no session, auction prices " .. (isOn and "on" or "off"), game, isOn)
+    end
+  end
+  game.switchTSM(true)
+  game.press("Start")
+  expectState("Start after that", game, "0c | Auction 0c | Running | Started 12/21/26, 12:00:00", NOTHING_YET, "")
+  game.lootCoins(200)
+  expectEqual("the first line after that", game.rows(), "12:00:00 Coins | 2s | 2s")
+  game.press("Reset")
+  expectNoSession("no session again", game, true)
+  for _, setting in ipairs({ { "scale", 2 }, { "isColorblind", true }, { "scale", 1 } }) do
+    game.set(unpack(setting))
+    expectEqual("the words after another setting", game.top(), NO_SESSION)
+    game.expectFit("no session, " .. setting[1])
+  end
 end
 
 do -- Auction prices are switched while the tracker rests. The list has a second column only if the session was saved
@@ -1872,7 +1923,17 @@ for _, scale in ipairs({ 1, 2 }) do
   game.press("Start")
   game.press("Reset")
   game.clickList()
-  expectAnswers("no session", game)
+  for _, place in ipairs({ "line", "head" }) do
+    game.moveToRoomOf(place)
+    expectEqual("without a session nothing answers where the " .. place .. " would be" .. at,
+      game.strips() .. game.tooltip(), "")
+    expectEqual("the window has the mouse there" .. at, game.reachesWindow(), true)
+  end
+  -- With Start the line comes back under the mouse.
+  game.moveToRoomOf("line")
+  game.press("Start")
+  game.nextMouse()
+  expectEqual("the line comes under the mouse" .. at, game.strips() .. game.tooltip(), LINE .. ON_RIGHT .. AUCTION_HINT)
 end
 
 do -- "List at the right edge" and where else it hangs. The list is 456 wide. Each case: its left edge, the width of the
@@ -3016,7 +3077,7 @@ do
   expectEqual("no sound", game.takeSounds(), "")
   expectEqual("the button after that", game.button(), AT_REST)
   game.clickList()
-  expectState("the list after that", game, "-- |  |  | no light", NO_SESSION, "")
+  expectNoSession("the list after that", game)
 end
 
 -- The session that Reset has just saved is deleted with its loot in the window: that closes without a sound, the button
@@ -3047,8 +3108,7 @@ for _, broken in ipairs({ false, "closeLoot", "clearRow" }) do
     if not broken then
       expectEqual("the list" .. at, tostring(game.isOpen()) .. ", " .. game.button(), "false, " .. AT_REST)
       game.clickList()
-      expectState("a click on the button" .. at, game, "-- |  |  | no light", NO_SESSION, "")
-      expectEqual("the button after the click" .. at, game.button(), PRESSED_IN)
+      expectNoSession("a click on the button" .. at, game)
     end
     -- Whatever has failed, the next session and the next login go on as always.
     game.press("Start")
@@ -3113,7 +3173,7 @@ do
       end
       if game.isOpen() and not shownPlace then
         local top = game.top()
-        assert(top:find("Running", 1, true) or top:find("Paused", 1, true) or top:find("no light", 1, true),
+        assert(top:find("Running", 1, true) or top:find("Paused", 1, true) or top == NO_SESSION,
           at .. ": the list shows a session that is not in the history: " .. top)
       end
       local belongsTo = not game.session() and place or nil

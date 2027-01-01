@@ -64,7 +64,6 @@ local history = ns.createHistory({
   ask = function(entry)
     return entry.lines and "Delete this session and its loot list?" or "Delete this session?"
   end,
-  nothingSaved = "No sessions yet. Press Reset to end and save one.",
   columns = {},
   marksIncomplete = true,
   setButton = ns.setHistoryButton,

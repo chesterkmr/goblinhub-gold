@@ -29,10 +29,11 @@ local NEW = "%d new"
 
 -- In the middle of a list without lines
 local NOTHING_YET = "Nothing looted yet."
-local NO_SESSION = "No session. Press Start in the gold tracker."
 local NO_LIST = "There is no loot list for this session." -- a damaged file has lost it
 local DROPPED = "This loot list was deleted. Only your last 20 sessions keep theirs."
 local CUT = "Only the last 1,000 are kept, but all loot counts." -- below the list
+-- In place of everything, as ns.drawWords takes it
+local WITHOUT_SESSION = { words = ns.NO_SESSION, line = "Press Start in the gold tracker." }
 
 local MORNING, HALF_DAY = 1e9, 12 * 3600 -- any time, and as many seconds later it has the other one of AM and PM
 local USUAL_SUM = 888888 -- in copper. There is always room for 88 of each coin.
@@ -450,7 +451,7 @@ ScrollUtil.InitScrollBoxListWithScrollBar(list, window.scrollBar, window.view)
 -- Returns the sentence in the middle of the list and the note below it, empty for none. Never more than one note: the
 -- first that applies.
 local function getTexts()
-  if not amounts then return NO_SESSION, "" end
+  if not amounts then return "", "" end -- then there are only words, see draw
   local missed = hasSecond and amounts.secondMissed and ns.SECOND_MISSED or ""
   if not isEmpty then return "", amounts.isCut and CUT or missed end
   return not shown and NOTHING_YET or shown.isDropped and DROPPED or NO_LIST, missed
@@ -466,10 +467,11 @@ end
 local function drawSums()
   local sum = amounts and (amounts.copper or amounts.coins + amounts.items)
   local alpha = not shown and amounts and next(amounts.waiting) and sizes.LOADING_ALPHA or 1
-  ns.fitNumber(window, sum and GetMoneyString(sum, true) or ns.NO_VALUE, rowWidth, sizes.CONTENT_TO_MIDDLE)
+  number:SetShown(sum ~= nil)
+  ns.fitNumber(window, sum and GetMoneyString(sum, true) or "", rowWidth, sizes.CONTENT_TO_MIDDLE)
   number:SetAlpha(alpha)
-  if hasSecond then
-    local second = amounts and ns.getSecondSum(amounts)
+  if hasSecond and amounts then
+    local second = ns.getSecondSum(amounts)
     ns.fillSecondLine(secondLine, second and GetMoneyString(second, true) or ns.NO_VALUE)
     secondLine.sum:SetAlpha(alpha)
   end
@@ -528,9 +530,13 @@ local function draw()
   isOutdated, listedCount = false, lineCount
   readLines()
 
+  -- Without a session the line has nothing to say, but its room stays, and with it the size of the window.
+  local hasAmounts = amounts ~= nil
   window.hasSecondLine = hasSecond
-  secondLine:SetShown(hasSecond)
-  lineArea:SetShown(hasSecond)
+  secondLine:SetShown(hasSecond and hasAmounts)
+  lineArea:SetShown(hasSecond and hasAmounts)
+  window.upperLine:SetShown(hasAmounts)
+  window.lowerLine:SetShown(hasAmounts)
   vendorHead:SetText(hasSecond and BATTLE_PET_SOURCE_3 or SELL_PRICE)
   ns.fitTexts(window)
   vendorHead:SetFontHeight(ns.getNoteHeight())
@@ -539,6 +545,8 @@ local function draw()
 
   measure()
   layOut()
+  ns.drawWords(window, not hasAmounts and WITHOUT_SESSION or nil, sizes.GAP_ABOVE_NUMBER, window.listEnd,
+    rowWidth + sizes.ROOM_AFTER_ROW, sizes.CONTENT_TO_MIDDLE)
   -- What the client does with new anchors while it moves the window is not known. The end of a drag sets them.
   if not window.isBeingDragged then
     ns.holdOnScreen(window)

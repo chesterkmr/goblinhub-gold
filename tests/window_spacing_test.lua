@@ -623,6 +623,7 @@ local function playHistory(game, language)
       { newEntry(gold(99, 99, 99), "Thornwick", true, nil, DUNGEON) } },
     { "one session of 1,234,567 gold, with a dungeon",
       { newEntry(gold(1234567), "Grimhollow", true, nil, PLUS, VISIT) } },
+    { "two sessions", { newEntry(gold(8, 8), "Al", false, nil, OPEN), newEntry(1, "Thornwick", true, nil, DUNGEON) } },
     { "four sessions", {
       newEntry(gold(1234), "Al", true, nil, PLUS, RAID_VISIT),
       newEntry(gold(88888, 88), "Grimhollow", false, nil, DUNGEON),

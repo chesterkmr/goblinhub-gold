@@ -19,7 +19,11 @@ local FONT_HEIGHTS = {
   GameFontHighlightSmall = 10, GameFontDisable = 12, NumberFontNormalRight = 14,
 }
 
-local NOTHING_SAVED = "No sessions yet. Press Reset to end and save one."
+-- As standIns.readWords tells it. Then there is neither a best session nor a light, as game.best says it.
+local NOTHING_SAVED = "No sessions yet / Reset in the tracker ends a session and saves it here."
+local NO_BEST = NOTHING_SAVED .. " | no light"
+-- On top beside the number while there is only one session, in place of what its row says
+local ONLY_ONE = "One session so far | This is the one to beat."
 -- What the tracker shows after a Reset of the session that newGame gives it, and without one, as game.told says it
 local RESET, NO_SESSION = "Session saved / 3g per hour | 1g50s | 0c | 1g50s",
   "No session / Start one to count your gold. |  |  | "
@@ -233,6 +237,10 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
     end
   end
 
+  function game.farm(seconds, copper) -- no time passes here, so this writes it into the session
+    local running = globals.GoblinHubGoldCharacterDB.session
+    running.activeSeconds, running.coins = seconds, copper
+  end
   function game.enter(name) -- a dungeon
     game.instance = { name, "party" }
     for index = 1, #created do
@@ -255,8 +263,14 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
   list = find("list", function(object) return object.template == "WowScrollBoxList" end)
   local bestZone = textIn(window.content, "GoblinHubGoldFontNormal")
   local bestFacts = find("best facts", function(object) return object.day and object.parent == window.content end)
-  local sentence = textIn(window.content, "GoblinHubGoldFontHighlight")
+  local function secondTextIn(first) -- the next one in the same font
+    return find("second text", function(object)
+      return object ~= first and object.parent == first.parent and object.font == first.font
+    end)
+  end
+  local upperNote = secondTextIn(bestZone)
   local leftOut = textIn(window.content, "GoblinHubGoldFontHighlightSmall")
+  local lowerNote = secondTextIn(leftOut)
   local lines = {}
   for _, object in ipairs(created) do
     if object.atlas == "UI-Character-Info-ScrollLine-Long" then table.insert(lines, object) end
@@ -345,10 +359,22 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
   end
 
   function game.title() return window.title.text end
-  -- Number, zone, facts, and whether the light is missing
+  -- Number, zone and facts, or the two lines in their place, or the words in place of all of it. Then whether the light
+  -- is missing. The thin lines are there only around rows.
   function game.best()
-    local best = { window.number.text, bestZone.text, bestFacts:IsVisible() and factsIn(bestFacts) or "no facts" }
+    local words = standIns.readWords(window)
+    local upper, lower = bestZone.text, bestFacts:IsVisible() and factsIn(bestFacts) or ""
+    assert(upper == "" or upperNote.text == "", "a zone and a line in its place")
+    assert(lower == "" or lowerNote.text == "", "facts and a line in their place")
+    assert(not words or upper .. lower .. upperNote.text .. lowerNote.text == "", "words and something beside them")
+    local best = words and { words }
+      or { window.number.text, upper .. upperNote.text, lower .. lowerNote.text }
     if not window.light:IsVisible() then table.insert(best, "no light") end
+    for _, line in ipairs(lines) do
+      if line.parent == window.content then
+        expectEqual("a thin line", line:IsVisible(), #list.getRows() > 0)
+      end
+    end
     return table.concat(best, " | ")
   end
 
@@ -411,16 +437,16 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
   -- Most of the history hang on the right of their part, so only another place is named.
   function game.tooltip() return (tooltip.read():gsub("^ANCHOR_RIGHT ", "")) end
 
-  function game.sentence() return sentence:IsVisible() and sentence.text or "" end
   function game.leftOut() return leftOut:IsVisible() and leftOut.text or "" end
   -- How far what is left out stands above the lower edge of the list, its height, and how far below what is above it:
-  -- the last row or, without one, the sentence
+  -- the last row or, without one, the words
   function game.leftOutPlace()
     local rows = list.getRows()
-    local above = rows[#rows] or sentence
+    local above = rows[#rows] or window.words.sentence
     return ("%g %g %g"):format(leftOut:GetBottom() - list:GetBottom(), leftOut:GetHeight(),
       above:GetBottom() - leftOut:GetTop())
   end
+  function game.wordsPlace() return standIns.readWordsPlace(window, leftOut, game.scale) end
   -- The note line of the tracker
   function game.note() return tracker.note.text end
   -- What its large form shows without a session: the words in the place of the number, Coins, Items and Total, then
@@ -549,8 +575,10 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
     local zoneOnTop = standIns.readZone(bestZone, created)
     expectOrder("best zone", innerLeft, zoneOnTop.left, zoneOnTop.right, innerRight)
     if bestFacts:IsVisible() then expectFacts("best facts", bestFacts, innerLeft, innerRight) end
-    for what, text in pairs({ sentence = sentence, ["what is left out"] = leftOut }) do
-      if text:IsVisible() then
+    for what, text in pairs({ words = window.words.first, ["the sentence below them"] = window.words.sentence,
+      ["the upper line"] = upperNote, ["the lower line"] = lowerNote, ["what is left out"] = leftOut }) do
+      if text:IsVisible() and text.text ~= "" then
+        expectOrder(what, innerLeft, text:GetLeft(), text:GetRight(), innerRight)
         expectEqual(("%s, middle of %s"):format(name, what), text:GetLeft() + text:GetRight(), innerLeft + innerRight)
       end
     end
@@ -596,7 +624,6 @@ do
   expectEqual("title", game.title(), "Best Gold per Hour")
   expectEqual("best session", game.best(), BEST)
   expectRows("rows", game, 1)
-  expectEqual("sentence", game.sentence(), "")
   expectEqual("size", game.size(), SIZE)
   -- Light, number, zone, facts, line, list, scroll bar, line. The scroll bar gets its width from its template.
   expectEqual("layout", game.layout(),
@@ -735,27 +762,49 @@ end
 do
   local game = open({})
   expectEqual("nothing saved, title", game.title(), "Best Gold per Hour")
-  expectEqual("nothing saved, best session", game.best(), "-- |  | no facts | no light")
+  expectEqual("nothing saved, best session", game.best(), NO_BEST)
   expectEqual("nothing saved, rows", game.rows(), "")
-  expectEqual("nothing saved, sentence", game.sentence(), NOTHING_SAVED)
   expectEqual("nothing saved, size", game.size(), SIZE)
   game.press("Reset")
-  expectEqual("the first session, best session", game.best(), "3g | Duskwood | 12/24/26 00:30:00 Anna")
+  expectEqual("the first session, best session", game.best(), "3g | " .. ONLY_ONE)
   expectEqual("the first session", game.rows(), "Duskwood | 3g |  | 12/24/26 00:30:00 Anna | gold 100%")
-  expectEqual("the first session, sentence", game.sentence(), "")
   expectEqual("the first session lights up", game.flashes(), "Duskwood")
+  expectEqual("the first session, size", game.size(), SIZE)
+  game.expectFit("the first session")
+  -- The second one, which is not as good, and both gone again
+  game.press("Start")
+  game.farm(3600, 100)
+  game.press("Reset")
+  expectEqual("the second session", game.best(), "3g | Duskwood | 12/24/26 00:30:00 Anna")
+  expectEqual("the second session, size", game.size(), SIZE)
+  for index, expected in ipairs({ "1s | " .. ONLY_ONE, NO_BEST }) do -- the better one goes first
+    game.askToDelete(1)
+    game.box.press("Delete")
+    expectEqual("after deleting " .. index, game.best(), expected)
+    expectEqual("size after deleting " .. index, game.size(), SIZE)
+    game.expectFit("after deleting " .. index)
+  end
+end
+
+do -- The only session is incomplete, or from a dungeon: its row says so, and nothing on top.
+  local game = open({ standIns.spendIn(newEntry(21, "", 1800, "Anna", 50000, true), { "Deadmines", 1800, "party" }) })
+  expectEqual("the only one is incomplete", game.best(), "10g | " .. ONLY_ONE)
+  expectEqual("what its row says", game.rows(), "Deadmines | 10g |  | 12/21/26 00:30:00 Anna Incomplete | gold 100%")
+  expectEqual("no sign on top", game.bestName(), "")
 end
 
 -- What the history leaves out. The numbers of the place: 12 above the lower edge, height, distance to what is above.
 
 do
   local game = open({})
-  expectEqual("no session saved, sentence", game.sentence(), NOTHING_SAVED)
+  expectEqual("no session saved, words", game.best(), NO_BEST)
   expectEqual("no session saved, what is left out", game.leftOut(), LEFT_OUT)
-  expectEqual("no session saved, place", game.leftOutPlace(), "12 20 81")
+  expectEqual("no session saved, place", game.leftOutPlace(), "12 20 126")
+  expectEqual("no session saved, place of the words", game.wordsPlace(), "114 114")
   game.expectFit("no session saved")
   game.set("scale", 2) -- no wider than a row of 256, so it has three lines
-  expectEqual("no session saved, place at 200%", game.leftOutPlace(), "12 60 65")
+  expectEqual("no session saved, place at 200%", game.leftOutPlace(), "12 60 153")
+  expectEqual("no session saved, place of the words at 200%", game.wordsPlace(), "141 141")
   game.expectFit("no session saved, 200%")
 end
 
@@ -787,7 +836,8 @@ for name, case in pairs({
   ["three sessions in Chinese"] = { 15, 3, { [1] = LEFT_OUT, [2] = LEFT_OUT } },
   ["four sessions in Chinese"] = { 15, 4, { [1] = "", [2] = "" } },
   ["four sessions, letters a little higher"] = { 12, 4, { [1] = LEFT_OUT, [2] = "" } },
-  ["no session, letters much higher"] = { 20, 0, { [1] = LEFT_OUT, [2] = "" } },
+  ["no session, letters much higher"] = { 20, 0, { [1] = LEFT_OUT, [2] = LEFT_OUT } },
+  ["no session, letters far too high"] = { 40, 0, { [1] = LEFT_OUT, [2] = "" } },
 }) do
   FONT_HEIGHTS.GameFontHighlightSmall = case[1]
   local game = open(repeated(case[2], 21, "Westfall", 3600, "Anna", 10000))
@@ -796,6 +846,12 @@ for name, case in pairs({
     local at = ("%s, %g%%"):format(name, scale * 100)
     expectEqual("what is left out: " .. at, game.leftOut(), case[3][scale])
     game.expectFit(at)
+    if case[2] == 0 then
+      expectEqual("the words: " .. at, game.best(), NO_BEST)
+      local above, below = game.wordsPlace():match("^(%S+) (%S+)$")
+      assert(above == below and tonumber(above) >= 0, ("the words are not in the middle: %s, %s"):format(at,
+        game.wordsPlace()))
+    end
   end
 end
 FONT_HEIGHTS.GameFontHighlightSmall = 10
@@ -1440,6 +1496,10 @@ end
 -- Dungeon, raid, battleground or open zone. The zones of an entry: name, seconds, kind.
 
 local spendIn = standIns.spendIn
+-- Returns this entry and a poorer one below it. With only one the top does not name its zone.
+local function withPoorer(entry)
+  return { entry, newEntry(1, "Ashenvale", 3600, "Anna", 1) }
+end
 local TIMES = { HOURS_ABBR = "%d Hr", MINUTES_ABBR = "%d Min" } -- without the letters of a grammar code
 
 -- What the row and the top say, with the signs in sight
@@ -1462,9 +1522,9 @@ for _, case in ipairs({
 }) do
   for _, isIncomplete in ipairs({ false, true }) do
     local entry = spendIn(newEntry(21, nil, 3600, "Anna", 10000, isIncomplete), unpack(case, 2))
-    local game = open({ entry })
+    local game = open(withPoorer(entry))
     local name = case[1] .. (isIncomplete and ", incomplete" or "")
-    expectEqual("the name in a row", game.names(), case[1])
+    expectEqual("the name in a row", game.names(), case[1] .. "\nAshenvale")
     expectEqual("the name at the top", game.bestName(), case[1])
     expectEqual("the mark for incomplete beside " .. name, game.rows():find("Anna Incomplete", 1, true) ~= nil,
       isIncomplete)
@@ -1476,19 +1536,19 @@ end
 -- "Open zone": all as in an entry without a list of zones, also one with the name of a dungeon
 for _, name in ipairs({ "Westfall", "Wailing Caverns" }) do
   for _, scale in ipairs({ 1, 1.1, 2 }) do
-    local old = open({ newEntry(21, name, 3600, "Anna", 10000) }, nil, nil, scale)
-    expectEqual("the name in an old row", old.names(), name)
+    local old = open(withPoorer(newEntry(21, name, 3600, "Anna", 10000)), nil, nil, scale)
+    expectEqual("the name in an old row", old.names(), name .. "\nAshenvale")
     expectEqual("the name of an old one at the top", old.bestName(), name)
     old.point(1)
     expectEqual("the tooltip of an old one", old.tooltip(), CLICK)
     for _, zones in ipairs({ { { name, 3600 } }, { { name, 1800 }, { "Duskwood", 1200 }, { "Tanaris", 600 } } }) do
-      local game = open({ spendIn(newEntry(21, nil, 3600, "Anna", 10000), unpack(zones)) }, nil, nil, scale)
+      local game = open(withPoorer(spendIn(newEntry(21, nil, 3600, "Anna", 10000), unpack(zones))), nil, nil, scale)
       local at = (" in %d open zones, %s, Text Size %g"):format(#zones, name, scale)
       expectEqual("the row" .. at, game.rows(), old.rows())
       expectEqual("the top" .. at, game.best(), old.best())
       expectEqual("sizes and places" .. at, measureAll(game, scale), measureAll(old, scale))
       expectEqual("the name in the row" .. at, game.names() .. " " .. game.namePlaces(1),
-        name .. " " .. old.namePlaces(1))
+        name .. "\nAshenvale " .. old.namePlaces(1))
       expectEqual("the name at the top" .. at, game.bestName() .. " " .. game.bestNamePlaces(),
         name .. " " .. old.bestNamePlaces())
     end
@@ -1509,7 +1569,7 @@ for scale, middle in pairs({ 12, [1.1] = 12.7, [2] = 19 }) do
   expectEqual("sign and name" .. at, game.namePlaces(1), ("6 %g: %s"):format(middle, signFirst))
   expectEqual("name, plus and sign" .. at, game.namePlaces(2), ("6 %g: %s"):format(middle, plusLast))
 
-  local plain = open({ newEntry(21, "Wailing Caverns", 3600, "Anna", 20000) }, nil, nil, scale)
+  local plain = open(withPoorer(newEntry(21, "Wailing Caverns", 3600, "Anna", 20000)), nil, nil, scale)
   local top = plain.bestNamePlaces():match("^%S+ (%S+):")
   expectEqual("sign and name at the top" .. at, game.bestNamePlaces(), ("0.000 %s: %s"):format(top, signFirst))
   dungeon.copper = 5000
@@ -1587,7 +1647,7 @@ do
   local game = open(entries)
   for index, case in ipairs({
     { "[dungeon] Wailing Caverns", "Wailing Caverns, 12/23/26, 3g" },
-    { "The Barrens + [raid]", "The Barrens, 12/22/26, 2g" }, { "Duskwood", "Duskwood, 12/21/26, 1g" },
+    { "The Barrens + [raid]", "The Barrens, 12/22/26, 2g" }, { "", "Duskwood, 12/21/26, 1g" }, -- the only one left
   }) do
     expectEqual("the best session, number " .. index, game.bestName(), case[1])
     game.askToDelete(1)
@@ -1675,9 +1735,9 @@ for _, case in ipairs({
     { "Duskwood", 1740 }, { "Wailing Caverns", 60, "party" } },
 }) do
   local zones = spendIn({}, unpack(case, 3)).zones
-  local game = open({}, { zones = zones }, TIMES)
+  local game = open({ newEntry(1, "Ashenvale", 3600, "Anna", 1) }, { zones = zones }, TIMES)
   game.press("Reset")
-  expectEqual("the row after Reset", game.names(), case[1])
+  expectEqual("the row after Reset", game.names(), case[1] .. "\nAshenvale")
   expectEqual("the top after Reset", game.bestName(), case[1])
   game.point(1)
   expectEqual("the tooltip after Reset, " .. case[1], game.tooltip(),
@@ -2186,9 +2246,8 @@ do
     "Delete this session?\nUnknown, 12/21/26, 12,345 gold 67 silver per hour")
   game.box.press("Delete")
   expectEqual("last entry deleted, saved", #entries, 0)
-  expectEqual("last entry deleted, best session", game.best(), "-- |  | no facts | no light")
+  expectEqual("last entry deleted, best session", game.best(), NO_BEST)
   expectEqual("last entry deleted, rows", game.rows(), "")
-  expectEqual("last entry deleted, sentence", game.sentence(), NOTHING_SAVED)
   expectEqual("last entry deleted, size", game.size(), SIZE)
 end
 
@@ -2323,7 +2382,6 @@ do -- nothing else is saved
       expectEqual("only 0 copper, best session" .. at, game.best(),
         (isColorblind and "0 copper" or "0c") .. " | Westfall | 12/23/26 00:20:00 Anna")
       expectEqual("only 0 copper, rows" .. at, game.rows(), isColorblind and rows:gsub("0c", "0 copper") or rows)
-      expectEqual("only 0 copper, sentence" .. at, game.sentence(), "")
       game.expectFit("only 0 copper" .. at, scale)
     end
   end
@@ -2359,8 +2417,8 @@ do -- "Only sessions with 0 copper per hour", with a usual one beside them until
   -- The question, and one after the other goes.
   for index, case in ipairs({
     { "Westfall, 12/23/26", "0c | Duskwood | 12/22/26 00:05:00 Anna Incomplete" },
-    { "Duskwood, 12/22/26", "0c | Tanaris | 12/21/26 02:00:00 Berta" },
-    { "Tanaris, 12/21/26", "-- |  | no facts | no light" },
+    { "Duskwood, 12/22/26", "0c | " .. ONLY_ONE },
+    { "Tanaris, 12/21/26", NO_BEST },
   }) do
     game.askToDelete(1)
     expectEqual("the question about 0 copper", game.box.text,
@@ -2369,7 +2427,6 @@ do -- "Only sessions with 0 copper per hour", with a usual one beside them until
     expectEqual("best session after deleting " .. index, game.best(), case[2])
     expectEqual("rows after deleting " .. index, game.rows(), index < 3 and getZeroRows("gold", index + 1) or "")
   end
-  expectEqual("the last one is deleted, sentence", game.sentence(), NOTHING_SAVED)
 end
 
 -- The tooltip: only with auction prices it has "Auction Value per Hour".
@@ -2393,7 +2450,8 @@ for _, isFirst in ipairs({ true, false }) do -- Reset with the history open
   local at = isFirst and ", the first session" or ""
   expectEqual("0 copper at Reset, tracker" .. at, game.told() .. game.note(),
     "Session saved / 0c per hour | 0c | 0c | 0c | soft")
-  expectEqual("0 copper at Reset, best session" .. at, game.best(), "0c | Duskwood | 12/24/26 00:30:00 Anna")
+  expectEqual("0 copper at Reset, best session" .. at, game.best(),
+    "0c | " .. (isFirst and ONLY_ONE or "Duskwood | 12/24/26 00:30:00 Anna"))
   expectEqual("0 copper at Reset, rows" .. at, game.rows(), "Duskwood |  | 0c | 12/24/26 00:30:00 Anna | gold 3%"
     .. (isFirst and "" or "\n" .. getZeroRows("gold")))
   expectEqual("0 copper at Reset lights up" .. at, game.flashes(), "Duskwood")

@@ -2,7 +2,7 @@
 -- Loads GoldShares.lua with Sessions.lua and GoldSession.lua, the way the game does, and checks what each item and each
 -- rarity has brought in a session, what is known of a saved one, also of one from an older version, what a login makes
 -- of damaged sums, what the history keeps, and above all that no amount, no line and no entry depends on any of it.
--- Also prints how large it gets in the saved file.
+-- Then which pieces the bar has and how wide each is. Also prints how large it gets in the saved file.
 
 local standIns = dofile("tests/own_frames.lua")
 
@@ -803,6 +803,86 @@ do -- and how long one takes with 500 of them
   local item = { link = toLink(getPart(77)), count = 1, price = 5, second = 9, quality = 1 }
   local milliseconds = standIns.measureTime(function() ns.addItemSum(session, item) end, 1000)
   assert(milliseconds < 0.1, ("one item takes %.3f ms"):format(milliseconds))
+end
+
+-- The pieces of the bar
+
+-- amounts: what getPieces takes. expected: key and copper of each piece from the left
+local function expectPieces(name, amounts, expected)
+  local pieces = {}
+  for index, piece in ipairs(ns.getPieces(amounts)) do pieces[index] = piece.key .. " " .. piece.copper end
+  expectEqual(name .. ", its pieces", table.concat(pieces, ", "), expected)
+end
+
+do -- from a session and from its entry
+  local session = ns.startSession(START)
+  expectPieces("nothing counted yet", session, "")
+  ns.addCoins(session, 300, false, LOOTED_AT)
+  expectPieces("only coins", session, "coins 300")
+  loot(session, SWORD, 1, 5000, 3)
+  loot(session, FANG, 2, 20, 0)
+  expectPieces("three rarities", session, "coins 300, 0 40, 3 5000")
+  loot(session, LETTER, 1, 0, 2)
+  expectPieces("only what no vendor buys", session, "coins 300, 0 40, 3 5000")
+  loot(session, CLOTH, 1, 100, 2, 10 * GOLD)
+  expectPieces("by the vendor price", session, "coins 300, 0 40, 2 100, 3 5000")
+  ns.addItem(session, toLink(getPart(4)), 1, LOOTED_AT)
+  expectPieces("one that waits for its price", session, "coins 300, 0 40, 2 100, 3 5000")
+  session.activeSeconds, session.runningSince = 100, nil
+  expectPieces("the saved session", ns.readLoot(toEntry(session)), "coins 300, 0 40, 2 100, 3 5000")
+end
+expectPieces("all that there can be", { coins = 1, items = 50, raritySums = {
+  [0] = 2, [1] = 3, [2] = 4, [3] = 5, [4] = 6, [5] = 7, [6] = 8, [7] = 9, [8] = 1,
+} }, "coins 1, 0 2, 1 3, 2 4, 3 5, 4 6, 5 7, 6 8, 7 9, 8 1, unknown 5")
+expectPieces("partly unknown", { coins = 0, items = 70, raritySums = { [1] = 30 } }, "1 30, unknown 40")
+-- What a login can draw before it has looked at the sums. Nothing is lost, it is only striped.
+for name, raritySums in pairs({
+  ["nothing"] = false, ["a text"] = "x", ["too much"] = { [1] = 40, [2] = 31 }, ["below 0"] = { [1] = -1 },
+  ["without end"] = { [4] = math.huge }, ["no number"] = { [0] = 0 / 0 }, ["a quality that is none"] = { [9] = 70 },
+}) do
+  expectPieces("damaged, " .. name, { coins = 5, items = 70, raritySums = raritySums or nil }, "coins 5, unknown 70")
+end
+
+-- The bar in English is 233 wide, and no piece of it is narrower than 12.
+local function expectWidths(name, values, expected, width)
+  width = width or 233
+  local widths, sum = ns.getWidths(values, width, 12), 0
+  expectEqual(name .. ", how many", #widths, #expected)
+  for index, actual in ipairs(widths) do
+    sum = sum + actual
+    assert(math.abs(actual - expected[index]) < 1e-9, ("%s: piece %d is %.10f wide instead of %.10f"):format(name,
+      index, actual, expected[index]))
+  end
+  if sum > 0 then assert(math.abs(sum - width) < 1e-9, name .. ": together they are " .. sum) end
+end
+expectWidths("in proportion", { 5000, 3000, 2000 }, { 120, 72, 48 }, 240)
+expectWidths("rare is worth most", { 300, 200, 1500 }, { 34.95, 23.3, 174.75 })
+expectWidths("a tiny piece", { 100 * GOLD, 1 }, { 221, 12 })
+expectWidths("all seven", { 1, 3, 2, 1, 50 * GOLD, 4, 1 }, { 12, 12, 12, 12, 161, 12, 12 })
+expectWidths("eleven pieces", { 9, 1, 1, 1, 1, 1, 1, 1, 1, 1, 90000 }, { 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 113 })
+-- 520 of 10,001 would be 12.1 wide. Only beside one that gets more than its part it has too little.
+expectWidths("one that falls below 12 with another", { 520, 1, 9480 }, { 12, 12, 209 })
+expectWidths("one piece alone", { 7 }, { 233 })
+expectWidths("only zeros", { 0, 0 }, { 0, 0 })
+expectWidths("a zero among others", { 0, 100, 300 }, { 0, 58.25, 174.75 })
+expectWidths("no piece", {}, {})
+
+for _ = 1, 5000 do
+  local values = {}
+  for index = 1, random(11) do values[index] = random(10 ^ random(9)) - (random(8) == 1 and 1 or 0) end
+  local widths, sum, perCopper = ns.getWidths(values, 233, 12), 0, nil
+  for index, width in ipairs(widths) do
+    sum = sum + width
+    assert(values[index] == 0 and width == 0 or values[index] > 0 and width >= 12, "a piece is too narrow")
+    if width > 12 then -- what has more than the least goes by its value
+      perCopper = perCopper or width / values[index]
+      assert(math.abs(width / values[index] / perCopper - 1) < 1e-9, "two pieces that do not go by their value")
+    end
+  end
+  assert(sum == 0 or math.abs(sum - 233) < 1e-9, "together they are " .. sum)
+  for index, width in ipairs(widths) do
+    if perCopper and width == 12 then assert(values[index] * perCopper < 12 + 1e-9, "a piece could be wider") end
+  end
 end
 
 -- How large it gets. Not seen in the game: the items are made up, and a line of the saved file is taken to be a name

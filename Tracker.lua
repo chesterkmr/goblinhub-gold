@@ -1,7 +1,7 @@
 -- The tracker window: the gold per hour of a farming session that the player starts, pauses and resets.
 -- Keeps and draws the session of this character and listens to the loot messages. GoldSession.lua reads them, counts
 -- the gold and writes a line for each income, Sessions.lua counts the time, and the parts that look as in the other
--- windows come from SessionWindow.lua and Frames.lua.
+-- windows come from SessionWindow.lua and Frames.lua. The bar is that of RarityBar.lua.
 -- Reset saves the session to the history, and so does another dungeon, where a new one begins, at once or, if the
 -- session is paused, with a click. Also decides when looted items get a second price from TSM.lua, and shows the second
 -- value that comes of it in a line below the number and a row below Total. The button in front of Total opens the list
@@ -73,30 +73,24 @@ end
 
 local tracker = ns.createSessionWindow("GoldStacksTracker", TITLE)
 tracker.barRests = true -- without a session there is nothing that the bar could show
-local number, barBox, note = tracker.number, tracker.barBox, tracker.note
+local number, note = tracker.number, tracker.note
 local mainButton, resetButton = tracker.mainButton, tracker.resetButton
 local secondLine = ns.createSecondLine(tracker)
 tracker.secondLine = secondLine
 local function hangOnTracker(frame) return ns.hangTooltip(frame, tracker) end -- for the tooltips below
 
--- One of the two parts of Total: its row and its piece of the bar.
-local function createPart(name, icon, color, level)
-  local part = { row = ns.createRow(tracker, name), bar = ns.createBar(barBox, level), color = color }
-  part.row.icon:SetTexture(icon)
-  ns.colorBorder(part.row, color)
-  part.bar:SetPoint("RIGHT", barBox, "RIGHT", -sizes.BAR_INSET, 0)
-  part.flash = ns.createFade(ns.createStripFrame(part.row), sizes.STRIP_ALPHA) -- for when the amount grows
-  return part
+-- One of the two parts of Total: its row, and the light for when the amount grows.
+local function createPart(name, icon)
+  local row = ns.createRow(tracker, name)
+  row.icon:SetTexture(icon)
+  return { row = row, flash = ns.createFade(ns.createStripFrame(row), sizes.STRIP_ALPHA) }
 end
 
-local coins = createPart(COINS, "Interface\\Icons\\inv_misc_coin_01", NORMAL_FONT_COLOR, 2)
-local items = createPart(ITEMS, "Interface\\Icons\\Inv_misc_bag_08", ns.GRAY, 1)
-items.bar.edge:Hide()
-
--- On the upper bar, so that it lies above both.
-local pausedText = coins.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-pausedText:SetPoint("CENTER", barBox, "CENTER", 0, 0)
-pausedText:SetText(QUEUED_STATUS_SUSPENDED)
+local coins = createPart(COINS, "Interface\\Icons\\inv_misc_coin_01")
+ns.colorBorder(coins.row, NORMAL_FONT_COLOR) -- as its piece of the bar
+local items = createPart(ITEMS, "Interface\\Icons\\Inv_misc_bag_08")
+items.row.border:Hide() -- they have no one color: each rarity has its own in the bar
+local bar = ns.createRarityBar(tracker)
 
 local itemsNote = items.row:CreateFontString(nil, "ARTWORK", "GoldStacksFontHighlightSmall")
 itemsNote:SetPoint("TOPLEFT", items.row.name, "BOTTOMLEFT", 0, -GAP_ABOVE_ITEMS_NOTE)
@@ -274,7 +268,6 @@ local function layOut()
   secondRow:SetShown(showsSecond)
 
   ns.fitTexts(tracker)
-  pausedText:SetFontHeight(ns.getTitleHeight())
   ns.fitButton(mainButton)
   ns.fitButton(resetButton)
   ns.fitButton(historyButton)
@@ -352,8 +345,15 @@ local function getItemsNote(isLoading)
   return reader.onlyCoins and ONLY_COINS or isLoading and RETRIEVING_ITEM_INFO or nil
 end
 
+-- isStill: true if nothing may glide. Without a session there is nothing in the bar.
+local function drawBar(isStill)
+  -- Where only coins count, a session from another language of the game can have items all the same.
+  local loot = reader.onlyCoins and session and { coins = session.coins, items = 0 } or session
+  bar.draw(loot and ns.getPieces(loot) or {}, session ~= nil and not session.runningSince, isStill)
+end
+
 -- Draws all that follows from the amounts at once, so that Total never lags behind. Goes by showsLoading.
--- The bars glide to a new value. Whoever wants them to stand still ends that afterwards.
+-- The bar glides to new amounts. Whoever wants it to stand still draws it once more afterwards.
 local function drawAmounts(now)
   if not tracker.isBeingDragged then -- as in ns.drawClock
     if ns.hasSecondValue() ~= showsSecond then
@@ -379,11 +379,7 @@ local function drawAmounts(now)
     end
   end
 
-  local shares = ns.getShares({ session and coinsAmount or 0, session and itemsAmount or 0 })
-  coins.bar:SetValue(shares[1], Enum.StatusBarInterpolation.ExponentialEaseOut)
-  -- The bar of the coins covers its left part.
-  items.bar:SetValue(shares[1] + shares[2], Enum.StatusBarInterpolation.ExponentialEaseOut)
-  coins.bar.edge:SetShown(shares[1] > 0 and shares[2] > 0)
+  drawBar()
 
   local itemsText = getItemsNote(showsLoading)
   itemsNote:SetText(itemsText or SELL_PRICE)
@@ -428,8 +424,7 @@ local function draw()
   local now = GetTime()
   local startsNew = isElsewhere(now)
   savesFirst = startsNew and not ns.whyNotSaved(session, now)
-  local isPaused = ns.drawSession(tracker, session, drawTime, startsNew, savesFirst and ns.START_SAVES or nil)
-  pausedText:SetShown(isPaused)
+  ns.drawSession(tracker, session, drawTime, startsNew, savesFirst and ns.START_SAVES or nil)
 
   for _, row in ipairs({ coins.row, items.row, totalRow, secondRow }) do
     ns.restRow(row, not session)
@@ -445,12 +440,9 @@ local function draw()
     drawAmounts()
   end
 
-  local brightness = isPaused and sizes.BAR_DARKENED or 1
-  for _, part in ipairs({ coins, items }) do
-    part.bar:SetStatusBarColor(part.color.r * brightness, part.color.g * brightness, part.color.b * brightness)
-    part.bar:SetToTargetValue()
-    part.flash:Stop()
-  end
+  drawBar(true)
+  coins.flash:Stop()
+  items.flash:Stop()
 end
 
 -- The second value: what the same loot brings by the prices of the addon TradeSkillMaster, TSM for short
@@ -648,6 +640,7 @@ end
 -- What an entry gets once it is saved. Comes after the drawing, so that an error in the lines or in another window
 -- cannot disturb the tracker. entry: may be nil. finished: its session
 local function completeEntry(entry, finished)
+  ns.awaitItems(tracker) -- a rarity that comes from now on is too late, see askRarities
   if not entry then return end
   ns.moveLines(entry, finished)
   ns.limitLists(GoldStacksDB.history, entry)
@@ -886,6 +879,42 @@ local function reopenLines()
   measureAndDraw()
 end
 
+-- Asks the game for the rarity of each item in the session that an older version has counted without it, and notes what
+-- it tells, now or later. Each is asked for once, and until it comes it belongs to the striped piece of the bar.
+local function askRarities()
+  local waiting = {} -- [item] = its number
+  for _, item in ipairs(ns.getUnknownItems(session)) do
+    waiting[item] = tonumber(item:match("^item:(%d+)")) -- nil if it has none: no answer could be told from others
+  end
+  if not next(waiting) then return end
+
+  -- answers: from ns.awaitItems, left out for the first time, when all of them are asked for
+  local function ask(answers)
+    local hasNew = false
+    for item, itemID in pairs(waiting) do
+      local isDone = answers and answers[itemID] ~= nil -- also one that the game refuses
+      if not answers or answers[itemID] then
+        local _, quality = ns.askItem(item)
+        if quality then
+          ns.setRarity(session, item, quality)
+          hasNew, isDone = true, true
+        end
+      end
+      if isDone then
+        waiting[item] = nil
+      end
+    end
+    if not next(waiting) then
+      ns.awaitItems(tracker)
+    end
+    if hasNew and tracker:IsVisible() then
+      drawBar(not answers)
+    end
+  end
+  ns.awaitItems(tracker, ask)
+  ask()
+end
+
 -- PLAYER_ENTERING_WORLD comes after ADDON_LOADED, so the saved tables are there by then.
 eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 eventFrame:RegisterEvent("PLAYER_LOGOUT") -- also before a reload
@@ -901,6 +930,9 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
       reopenLines()
     end
     followZone() -- after the lines, because another dungeon saves the session with them
+    if isReopened then
+      askRarities() -- last of all, so that an error in it costs nothing but colors
+    end
   elseif event == "ZONE_CHANGED_NEW_AREA" then
     ns.askZoneAgain(followZone)
     followZone()

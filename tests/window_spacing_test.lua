@@ -39,10 +39,7 @@ local function newGame(language, isPlain)
   local getFontInfo, getLineHeight = standIns.addFonts(Own, spacing.FONT_HEIGHTS)
   local getLines = spacing.addTexts(Own, getLineHeight)
   function Own:SetAtlas(atlas) self.atlas = atlas end
-  function Own:GetStatusBarTexture()
-    self.filling = self.filling or self:CreateTexture()
-    return self.filling
-  end
+  local glide = standIns.addBars(created, Own)
 
   -- As in own_frames.lua, but it goes only over what has such a handler, because this runs many thousand times.
   local listeners, isListening = {}, {}
@@ -183,6 +180,7 @@ local function newGame(language, isPlain)
   fire("PLAYER_ENTERING_WORLD", true, false)
 
   game.created, game.getLineHeight, game.getLines = created, getLineHeight, getLines
+  function game.settle() glide(1) end -- the bar of the tracker is where it glides to
   game.tracker, game.history, game.loot = game.GoldStacksTracker, game.GoldStacksHistory, game.GoldStacksLoot
   for _, window in ipairs({ game.tracker, game.history, game.loot }) do
     window.isPlaced = true -- dragged by the player, so that none looks for its place
@@ -298,6 +296,8 @@ local AMOUNTS_IN_WORDS = {
 }
 local TIMES = { 59 * 60, 100 * 3600 - 1, 100 * 3600 }
 local SIZES = { "small", "medium", "large", "extraLarge", "huge", "gigantic" }
+-- Of the bar of the gold tracker from the left: the coins, each rarity, and what has none, as a session has them
+local PIECES = { "coins", 0, 1, 2, 3, 4, 5, 6, 7, 8, "?" }
 local FORMS = { "large", "small" }
 -- Of the gold tracker without a session, in English and with coins: large and small, without TSM and with it. At 200%
 -- the row with the usual amount is wider than the buttons. Its parts: 24 + 8 for the icon, 69 for "Coins", 16, 112 for
@@ -416,6 +416,7 @@ local function playTracker(game, plain, language)
   local function measureForms(what)
     case.what = what .. (case.hasTSM and ", with TSM" or "")
     for index, form in ipairs(FORMS) do
+      game.settle()
       measure(game, window, parts, ("the %s gold tracker"):format(form))
       standIns.clickArrow(window, index == 1 and "Minimize" or "Maximize")
     end
@@ -482,6 +483,48 @@ local function playTracker(game, plain, language)
     end
   end
 
+  -- The pieces of the bar: each alone, each two side by side, and all of them with each in turn the widest. Paused, so
+  -- that the word lies on them. Together they fill the bar, which is 36 narrower than the window.
+  local function playPieces()
+    local function playValues(what, values) -- by their places in PIECES
+      local session, sums = newSession(3600, false), {}
+      for index = 1, #PIECES do
+        local value = values[index] or 0
+        if index == 1 then
+          session.coins = value
+        elseif value > 0 then
+          sums["item:" .. index + 100] = ("%s %d 0 1"):format(PIECES[index], value)
+          session.items = session.items + value
+        end
+      end
+      session.itemSums = sums
+      game.playSession(session)
+      game.settle()
+      case.what = "paused, " .. what
+      measure(game, window, parts, "the large gold tracker")
+      local index, finish = 0, 20 -- where the bar begins: 18 for the content, less 4 for its box, and 6 within that
+      for _, part in ipairs(parts) do
+        if part.kind == "piece" then
+          index = index + 1
+          assert((part.right - part.left > 1e-6) == (values[index] ~= nil), ("piece %d, %s"):format(index,
+            spacing.getCaseName()))
+          expectNear("where piece " .. index .. " begins", part.left, finish)
+          finish = part.right
+        end
+      end
+      expectNear("where the last piece ends", finish, 20 + window.width - 36)
+    end
+    for index, name in ipairs(PIECES) do
+      playValues("only " .. name, { [index] = 500 })
+      for other = index + 1, #PIECES do
+        playValues(name .. " beside " .. PIECES[other], { [index] = 500, [other] = 700 })
+      end
+      local all = {}
+      for other = 1, #PIECES do all[other] = other == index and 100000 or 1 end
+      playValues("all, and the most of " .. name, all)
+    end
+  end
+
   if not game.hasPlayed then -- only once, because the addon keeps its session until Reset
     game.playSession()
     measureResting("no session after a login")
@@ -503,6 +546,7 @@ local function playTracker(game, plain, language)
   play("1,000 hours, paused and incomplete",
     newSession(1000 * 3600, false, { coins = AMOUNTS[4], items = AMOUNTS[4], isIncomplete = true }))
   play("an hour without loot", newSession(3600))
+  playPieces()
   playWithoutNumber()
   game.press(window.resetButton)
 
@@ -596,6 +640,7 @@ local function playLongHours(game, times, other, most)
           of.playSession(newSession(seconds, isRunning, { coins = AMOUNTS[2] }))
         end
         for index, form in ipairs(FORMS) do
+          game.settle()
           measure(game, game.tracker, parts, ("the %s gold tracker"):format(form))
           widest = math.max(widest, spacing.expectNotWider(game.tracker, other.tracker,
             seconds < 100 * 3600 and 0 or most))

@@ -27,6 +27,8 @@ Shared\HistoryWindow.lua
 Shared\OptionsPage.lua
 GoldSession.lua
 GoldShares.lua
+LootItems.lua
+RarityBar.lua
 Tracker.lua
 History.lua
 LootWindow.xml

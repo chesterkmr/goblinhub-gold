@@ -1,5 +1,6 @@
 -- What each item and each rarity has brought in a session: counts it beside the amounts of GoldSession.lua, reads it
--- from a session or from an entry of the gold history, and brings that of a saved session in order after a login.
+-- from a session or from an entry of the gold history, and brings that of a saved session in order after a login. Also
+-- says which pieces the bar of the tracker has, and how wide each of them is.
 -- Pure Lua: no WoW globals here, so all of it can be tested outside the game.
 --
 -- A session and an entry have two tables for it. GoldSession.lua says when one of them is missing.
@@ -183,4 +184,71 @@ function ns.reopenSums(session)
     return
   end
   session.itemSums, session.raritySums = sums.itemSums, sums.raritySums
+end
+
+-- Returns a list of the items whose rarity nobody knows, as they stand in itemSums.
+function ns.getUnknownItems(session)
+  local unknown = {}
+  for item, text in pairs(session.itemSums) do
+    local vendor, _, _, quality = readSum(text)
+    if vendor and not quality then
+      table.insert(unknown, item)
+    end
+  end
+  return unknown
+end
+
+-- Notes the rarity of one of these items, and from then on it counts for it. quality: may be anything. What is none
+-- changes nothing, and neither does one for an item that has got its own meanwhile.
+function ns.setRarity(session, item, quality)
+  addPieces(session, item, 0, 0, 0, toQuality(quality))
+end
+
+-- Returns the pieces of the bar from the left, each as { key, copper }: the coins, what each rarity has brought by the
+-- vendor price, the lowest first, and what has no known rarity. key: "coins", the quality, or "unknown". Only what is
+-- worth something has a piece.
+-- loot: a session, or what readLoot has returned. A login draws the session before reopenSums has seen to its sums, so
+-- they may be damaged.
+function ns.getPieces(loot)
+  local raritySums = type(loot.raritySums) == "table" and copyRarities(loot.raritySums, loot.items) or {}
+  local pieces, rest = {}, loot.items
+  local function add(key, copper)
+    if copper > 0 then
+      table.insert(pieces, { key = key, copper = copper })
+    end
+  end
+  add("coins", loot.coins)
+  for quality = 0, BEST_QUALITY do
+    local copper = raritySums[quality] or 0
+    add(quality, copper)
+    rest = rest - copper
+  end
+  add("unknown", rest)
+  return pieces
+end
+
+-- Returns how wide the piece for each value is, in the same order: by its part of all of them, but never below least.
+-- Together they are as wide as width. A value of 0 has a width of 0.
+function ns.getWidths(values, width, least)
+  local widths, rest, total = {}, width, 0
+  for index, value in ipairs(values) do
+    widths[index] = 0
+    total = total + value
+  end
+  -- Each piece that gets more than its part leaves less for the others, and one of them may fall below the least by it.
+  local hasChanged
+  repeat
+    hasChanged = false
+    for index, value in ipairs(values) do
+      if value > 0 and widths[index] == 0 and value / total * rest < least then
+        widths[index], rest, total, hasChanged = least, rest - least, total - value, true
+      end
+    end
+  until not hasChanged
+  for index, value in ipairs(values) do
+    if value > 0 and widths[index] == 0 then
+      widths[index] = value / total * rest
+    end
+  end
+  return widths
 end

@@ -231,6 +231,7 @@ local function newGame(saved, now, arrival, texts, prices)
       StatusBarInterpolation = { ExponentialEaseOut = 1 },
     }),
     C_Item = strict("C_Item", {
+      GetItemInfoInstant = function(item) return tonumber(item:match("item:(%d+)")), "", "", "", "icon", 0, 0 end,
       GetItemInfo = function(link)
         game.asked = game.asked + 1
         local price = game.prices[link]
@@ -632,7 +633,7 @@ local function newGame(saved, now, arrival, texts, prices)
       and not object.parent.copper
   end)
   local pausedText = find("word in the bar", function(object)
-    return object.text == globals.QUEUED_STATUS_SUSPENDED and object.parent.edge
+    return object.text == globals.QUEUED_STATUS_SUSPENDED and object.parent.parent == window.barBox
   end)
   local listButton = find("list button", function(object)
     return object.frameType == "Button" and object.parent == total
@@ -677,10 +678,15 @@ local function newGame(saved, now, arrival, texts, prices)
     end
     return table.concat(strips, ", ")
   end
-  local bars = {}
+  local bars = {} -- of the coins, of each rarity and of what has none, from the left. tests/rarity_test.lua sees to it.
   for _, object in ipairs(created) do
-    if object.edge and object.parent.parent == window.body then table.insert(bars, object) end
+    if object.edge and object.parent == window.barBox then
+      object.before = bars[#bars]
+      table.insert(bars, object)
+    end
   end
+  -- Without a piece a bar ends with the one before, behind which nobody sees it.
+  local function hasPiece(bar) return bar.value > (bar.before and bar.before.value or 0) end
 
   local function amountOf(row)
     local parts = {}
@@ -734,7 +740,7 @@ local function newGame(saved, now, arrival, texts, prices)
   function game.motion()
     local motions = {}
     for _, object in ipairs(created) do
-      if object.motion then
+      if object.motion and (not object.edge or hasPiece(object)) then
         table.insert(motions, (object.edge and "bar " or "") .. object.motion)
       end
     end
@@ -785,10 +791,10 @@ local function newGame(saved, now, arrival, texts, prices)
     end
     add(window.light:IsVisible(), "light")
     add(pausedText:IsVisible(), "Paused")
-    local bright, dark = "1 0.8 0, 0.7 0.7 0.7", "0.32 0.256 0, 0.224 0.224 0.224"
-    local colors = bars[1].barColor .. ", " .. bars[2].barColor
-    assert(colors == bright or colors == dark, "colors of the bars: " .. colors)
-    add(colors == dark, "dark bars")
+    local color = bars[1].barColor -- of the coins. Here every rarity has the same.
+    assert(color == "1 0.8 0" or color == "0.45 0.36 0", "color of the coins in the bar: " .. color)
+    for index = 2, #bars - 1 do expectEqual("color of bar " .. index, bars[index].barColor, color) end
+    add(color == "0.45 0.36 0", "dark bars")
     local isResting = coins.name.font == "GoldStacksFontDisable"
     local alpha = isResting and 0.7 or window.number.alpha
     for _, row in ipairs({ items, total }) do
@@ -810,7 +816,7 @@ local function newGame(saved, now, arrival, texts, prices)
         isResting and "true 0.5 0.5 0.5" or "false 1 1 1")
     end
     expectEqual("the border of the coins", coins.border.tint, isResting and "0.35 0.35 0.35" or "1 0.8 0")
-    expectEqual("the border of the items", items.border.tint, isResting and "0.35 0.35 0.35" or "0.7 0.7 0.7")
+    assert(not items.border:IsShown(), "the items have a border, as if they had one rarity")
     local itemsNote = smallTextIn(items)
     expectEqual("the color of the line under Items", itemsNote.textColor,
       isResting and itemsNote.text == globals.SELL_PRICE and "0.5 0.5 0.5" or "1 1 1")
@@ -818,10 +824,15 @@ local function newGame(saved, now, arrival, texts, prices)
     return table.concat(signs, ", ")
   end
 
-  -- The right end of both parts of the bar, and whether there is a line between them
+  -- The right end of each piece of the bar, and the lines between them. "" without a piece
   function game.bar()
-    assert(#bars == 2 and not bars[2].edge:IsShown(), "the last part has no line")
-    return ("%.2f %.2f %s"):format(bars[1].value, bars[2].value, bars[1].edge:IsShown() and "line" or "no line")
+    local pieces = {}
+    for _, bar in ipairs(bars) do
+      if hasPiece(bar) then
+        table.insert(pieces, ("%.2f"):format(bar.value) .. (bar.edge:IsShown() and " line" or ""))
+      end
+    end
+    return table.concat(pieces, " ")
   end
 
   -- See standIns.readSmall and standIns.measureSmall.
@@ -932,11 +943,11 @@ do
   game.type("")
   expectResting("no session", game, NO_SESSION)
   expectEqual("no session, motion", game.motion(), "")
-  expectEqual("no session, bar", game.bar(), "0.00 0.00 no line")
+  expectEqual("no session, bar", game.bar(), "")
 
   game.press("Start")
   expect("start", game, "First minute | 00:00:00 | 0c | 0c | 0c", FIRST_MINUTE .. " | Sell Price | Pause", "light")
-  expectEqual("start, bar", game.bar(), "0.00 0.00 no line")
+  expectEqual("start, bar", game.bar(), "")
   game.wait(40)
   expect("first minute", game, "First minute | 00:00:40 | 0c | 0c | 0c",
     FIRST_MINUTE .. " | Sell Price | Pause", "light")
@@ -959,13 +970,13 @@ end
 do
   local game = newGame(farmed(), 1000, "login")
   expect("paused with loot", game, "4g 82s | 00:42:17 | " .. FARMED, " | Sell Price | Resume", "Paused, dark bars")
-  expectEqual("paused with loot, bar", game.bar(), "0.36 1.00 line")
+  expectEqual("paused with loot, bar", game.bar(), "0.36 line 1.00")
   game.press("Resume")
   expect("running with loot", game, "4g 82s | 00:42:17 | " .. FARMED, " | Sell Price | Pause", "light")
   game.press("Pause")
   game.press("Reset")
   expectResting("reset while paused", game, savedWith("4g 82s"), FARMED)
-  expectEqual("reset, bar", game.bar(), "0.00 0.00 no line")
+  expectEqual("reset, bar", game.bar(), "")
   game.press("Start")
   expectEqual("a new session starts at zero", game.values(), "First minute | 00:00:00 | 0c | 0c | 0c")
 end
@@ -973,11 +984,11 @@ end
 do
   local game = newGame(savedSession({ activeSeconds = 1800, coins = 4005 }), 1000, "login")
   expectEqual("below one gold", game.values(), "80s 10c | 00:30:00 | 40s 5c | 0c | 40s 5c")
-  expectEqual("only coins, bar", game.bar(), "1.00 1.00 no line")
+  expectEqual("only coins, bar", game.bar(), "1.00")
   game = newGame(savedSession({ activeSeconds = 1800, items = 1234567889 }), 1000, "login")
   expectEqual("large amounts", game.values(),
     "246,913g 57s | 00:30:00 | 0c | 123,456g 78s 89c | 123,456g 78s 89c")
-  expectEqual("only items, bar", game.bar(), "0.00 1.00 no line")
+  expectEqual("only items, bar", game.bar(), "1.00")
 end
 
 -- The clock and the tens of gold per hour
@@ -1964,7 +1975,7 @@ for language, texts in pairs({ English = ENGLISH, Russian = RUSSIAN }) do
     end
     expect("coins and items" .. at, game, "First minute | 00:00:00 | 3s 8c | 2s 65c | 5s 73c",
       FIRST_MINUTE .. " | Sell Price | Pause", "light")
-    expectEqual("coins and items, bar" .. at, game.bar(), "0.54 1.00 line")
+    expectEqual("coins and items, bar" .. at, game.bar(), "0.54 line 1.00")
   end
 end
 
@@ -2062,7 +2073,7 @@ for language, texts in pairs({ English = ENGLISH, Russian = RUSSIAN }) do
     if isClosed then game.type("") end
     expect("another member loots" .. at, game, "24s | 00:05:00 | 2s | 0c | 2s", GROUP_SHARE .. " | Sell Price | Pause",
       "light")
-    expectEqual("another member loots, motion" .. at, game.motion(), isClosed and "" or "bar 2s, Coins 2s, bar 2s")
+    expectEqual("another member loots, motion" .. at, game.motion(), isClosed and "" or "Coins 2s, bar 2s")
     game.wait(60)
     expect("a minute later" .. at, game, "20s | 00:06:00 | 2s | 0c | 2s", GROUP_SHARE .. " | Sell Price | Pause",
       "light")
@@ -4364,13 +4375,14 @@ do
   game.lootCoins(3, 8)
   expect("only coins, coins", game, "First minute | 00:00:00 | 3s 8c | -- | 3s 8c",
     FIRST_MINUTE .. " | " .. ONLY_COINS .. " | Pause", "light")
-  expectEqual("only coins, bar", game.bar(), "1.00 1.00 no line")
+  expectEqual("only coins, bar", game.bar(), "1.00")
   expectEqual("only coins, size and places", game.layout(), layout)
 
   -- The items were counted while the game ran in another language.
   game = newGame(farmed(), 1000, "login", KOREAN)
   expectEqual("only coins, items from another language", game.values(),
     "4g 82s | 00:42:17 | 1g 22s 35c | -- | 1g 22s 35c")
+  expectEqual("only coins, items from another language, bar", game.bar(), "1.00")
 end
 
 -- Motion
@@ -4379,12 +4391,13 @@ do
   local game = newGame(farmed({ runningSince = 7 }), 1000, "reload", nil, { [CLOTH] = 13 })
   expectEqual("motion when the window opens by itself", game.motion(), "")
   game.lootCoins(0, 65)
-  expectEqual("motion after coins", game.motion(), "bar 3g 40s 80c, Coins 1g 23s")
+  expectEqual("motion after coins", game.motion(), "Coins 1g 23s, bar 3g 40s 80c")
   game.tick()
-  expectEqual("a tick does not end the motion", game.motion(), "bar 3g 40s 80c, Coins 1g 23s")
+  expectEqual("a tick does not end the motion", game.motion(), "Coins 1g 23s, bar 3g 40s 80c")
   game.pass(1)
   game.lootItem(CLOTH)
-  expectEqual("motion after an item", game.motion(), "bar 3g 40s 93c, Items 2g 17s 93c")
+  -- The coins and the new piece. The items of before have no known rarity and end where they did.
+  expectEqual("motion after an item", game.motion(), "Items 2g 17s 93c, bar 3g 40s 93c, bar 3g 40s 93c")
   game.close()
   game.type("")
   expectEqual("motion after closing and opening", game.motion(), "")
@@ -4674,7 +4687,7 @@ for _, form in ipairs(FORMS) do -- "Two dungeons without Reset", as all windows 
   end
   expect("the new session" .. at, game, "First minute | 00:00:03 | 0c | 0c | 0c",
     LAST_SAVED .. " | Sell Price | Pause", "light")
-  expectEqual("the new session, bar" .. at, game.bar(), "0.00 0.00 no line")
+  expectEqual("the new session, bar" .. at, game.bar(), "")
   expectEqual("the new session, motion" .. at, game.motion(), "")
   expectEqual("both sessions" .. at, game.sessions(), "0 Stratholme 2710 5000 | 2710 Scholomance 3 0")
   expectEqual("zones of the old one" .. at, game.savedZones(), "Stratholme party 2400, Eastern Plaguelands 300")

@@ -17,7 +17,7 @@ local function addSample(page)
   row:SetPoint("TOPLEFT", box, "TOPLEFT", inset, 0)
   row:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -inset, 0)
   row.icon:SetTexture("Interface\\Icons\\Inv_misc_bag_08")
-  row.border:SetVertexColor(ns.GRAY.r, ns.GRAY.g, ns.GRAY.b)
+  row.border:Hide()
   table.insert(page.drawers, function()
     row.amount:SetText(GetMoneyString(SAMPLE_AMOUNT, true)) -- letters in colorblind mode
     ns.hangSum(row.amount, ns.scale(ns.sizes.ROW_TEXT), "RIGHT", row, "RIGHT", -ns.sizes.ROW_OVERHANG, 0)

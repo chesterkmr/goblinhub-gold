@@ -197,6 +197,10 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
       ItemQuality = { Poor = 0, Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5 },
       StatusBarInterpolation = { ExponentialEaseOut = 1 },
     }),
+    C_Item = strict("C_Item", { -- every item is still loading
+      GetItemInfoInstant = function(item) return tonumber(item:match("item:(%d+)")), "", "", "", "icon", 0, 0 end,
+      GetItemInfo = doNothing,
+    }),
     ColorManager = { GetColorDataForItemQuality = function() return gold end },
     NineSliceUtil = { UpdateCornerCropping = doNothing },
   }

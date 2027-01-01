@@ -1,10 +1,9 @@
 -- Run from the repo root: luajit tests/gold_session_test.lua
 -- Loads GoldSession.lua with Sessions.lua, the way the game does, and checks gold per hour, the waiting list, the lines
--- and the second value of a session, what the history keeps of it, the shares in the bar, and the reading of loot
--- messages. For the second value it also loads TSM.lua, with a stand-in for the addon TradeSkillMaster. Which looted
--- items get such a price is decided in Tracker.lua and checked in tests/tracker_test.lua. What each item and each
--- rarity has brought comes from GoldShares.lua and is checked in tests/gold_shares_test.lua, here only in the random
--- sessions.
+-- and the second value of a session, what the history keeps of it, and the reading of loot messages. For the second
+-- value it also loads TSM.lua, with a stand-in for the addon TradeSkillMaster. Which looted items get such a price is
+-- decided in Tracker.lua and checked in tests/tracker_test.lua. What each item and each rarity has brought comes from
+-- GoldShares.lua and is checked in tests/gold_shares_test.lua, here only in the random sessions.
 
 local standIns = dofile("tests/own_frames.lua")
 standIns.add("session_frames", "tsm_frames", "gold_frames")
@@ -1428,36 +1427,6 @@ do -- how long 20,000 messages take, with a full list and with items that wait
   expectEqual("20,000 messages, coins", session.coins, 11000)
   expectEqual("20,000 messages, items", session.items, 1260000)
 end
-
--- The shares in the bar
-
-local function expectNear(name, actual, expected)
-  assert(math.abs(actual - expected) < 1e-9, ("%s: expected %.12f, got %.12f"):format(name, expected, actual))
-end
-
-local inProportion = ns.getShares({ 100, 300 })
-expectNear("shares in proportion, first value", inProportion[1], 0.25)
-expectNear("shares in proportion, second value", inProportion[2], 0.75)
-
--- 1 of 100,000 copper is raised to 0.03, then both are divided by 0.03 + 0.99999.
-local withTiny = ns.getShares({ 1, 99999 })
-expectNear("a tiny share raised to the minimum", withTiny[1], 0.03 / 1.02999)
-expectNear("the large share beside a tiny one", withTiny[2], 0.99999 / 1.02999)
-
-local shareSum = 0
-for _, share in ipairs(ns.getShares({ 1, 7, 333, 5000, 100000 })) do shareSum = shareSum + share end
-expectNear("all shares add up to 1", shareSum, 1)
-
-local withZero = ns.getShares({ 0, 100, 300 })
-expectEqual("a list with one 0, number of shares", #withZero, 3)
-expectEqual("a list with one 0, the 0", withZero[1], 0)
-expectNear("a list with one 0, second value", withZero[2], 0.25)
-expectNear("a list with one 0, third value", withZero[3], 0.75)
-
-local onlyZeros = ns.getShares({ 0, 0 })
-expectEqual("a list of only 0, number of shares", #onlyZeros, 2)
-expectEqual("a list of only 0, first value", onlyZeros[1], 0)
-expectEqual("a list of only 0, second value", onlyZeros[2], 0)
 
 -- Loot messages
 

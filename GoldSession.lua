@@ -1,6 +1,6 @@
 -- Counts what a farming session brought in: its gold per hour, the items waiting for a price, and a list with one line
--- for each income. Also decides what the history keeps of it and which of its sessions is the best, shares out the bar
--- of the tracker, and reads the messages in which the game reports loot. Time and zones are counted in Sessions.lua.
+-- for each income. Also decides what the history keeps of it and which of its sessions is the best, and reads the
+-- messages in which the game reports loot. Time and zones are counted in Sessions.lua.
 -- Pure Lua: no WoW globals here. Time, zones, prices and the client's texts are passed in, so all of it can be tested
 -- outside the game.
 --
@@ -47,8 +47,6 @@ local MAX_PRICED_SUM = 1e12 -- 100,000,000 gold. A second price that would lift 
 -- Usual loot may lift the sum further, and only one above this counts as damaged. No higher, because a rate per hour is
 -- exact only while 3,600 times the sum is below 2^53.
 local MAX_SECOND_SUM = 2e12
--- The least a value above 0 gets of the bar, so that a tiny share can still be seen.
-local MIN_SHARE = 0.03
 
 -- zone, kind: where the session begins, as enterZone takes them.
 function ns.startSession(now, startedAt, zone, kind)
@@ -354,27 +352,6 @@ end
 function ns.getBest(history)
   return ns.findBest(history, function(entry) return ns.getRate(entry.copper, entry.seconds) end)
 end
-
--- Returns the part of the bar for each value, in the same order. They add up to 1, or are all 0 if every value is 0.
-function ns.getShares(values)
-  local total = 0
-  for _, value in ipairs(values) do
-    total = total + value
-  end
-
-  local shares, shareSum = {}, 0
-  for index, value in ipairs(values) do
-    shares[index] = value > 0 and math.max(value / total, MIN_SHARE) or 0
-    shareSum = shareSum + shares[index]
-  end
-  if shareSum > 0 then
-    for index, share in ipairs(shares) do
-      shares[index] = share / shareSum
-    end
-  end
-  return shares
-end
-
 
 -- texts holds the client's own texts under their names. A message that matches none of those used here is ignored.
 -- Give item messages only to readItem and coin messages only to readCoins: in Russian and Korean both have the

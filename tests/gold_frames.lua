@@ -12,6 +12,35 @@ function standIns.newGoldGlobals()
   }
 end
 
+-- How far each bar of the tracker is filled at this moment. The client lets one glide to its value over the next
+-- frames, and everything that hangs on its filling goes along. Not seen in the game: how fast. Here every bar that
+-- glides goes the same part of the way that it still has to go.
+-- created, Own: from newFrames
+-- Returns glide(part), which goes on by this part of the way, 1 for all of it. With 0 it only gives each filling its
+-- place, which has to be done before one is measured.
+function standIns.addBars(created, Own)
+  function Own:GetStatusBarTexture()
+    self.filling = self.filling or self:CreateTexture()
+    return self.filling
+  end
+  function Own:SetValue(value, interpolation)
+    self.value = value
+    self.filled = interpolation and (self.filled or 0) or value
+  end
+  function Own:SetToTargetValue() self.filled = self.value end
+  return function(part)
+    for _, bar in ipairs(created) do
+      if bar.filling and bar.value then
+        bar.filled = part == 1 and bar.value or bar.filled + (bar.value - bar.filled) * part
+        bar.filling.points = {
+          TOPLEFT = { relativeTo = bar, relativePoint = "TOPLEFT", x = 0, y = 0 },
+          BOTTOMRIGHT = { relativeTo = bar, relativePoint = "BOTTOMLEFT", x = bar.filled * bar:GetWidth(), y = 0 },
+        }
+      end
+    end
+  end
+end
+
 -- The client's texts about loot, from GlobalStrings/<language>.lua in github.com/Ketho/BlizzardInterfaceResources,
 -- branch "forever", build 71139. Of Russian and Korean only what the tests need.
 for language, texts in pairs({

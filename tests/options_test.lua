@@ -474,11 +474,12 @@ local function newGame(saved, arrival, texts, state)
     return children
   end
   function game.sampleRow() return game.childrenOfPreview(function(object) return object.amount end)[1] end
-  -- The name of the sample, its amount, the red part of the color of its gray border, and how high both texts are
+  -- The name of the sample, its amount, and how high both texts are. Its icon has no border, as in the tracker.
   function game.sample()
     local row = game.sampleRow()
-    return ("%s, %s, %s, %g %g"):format(row.name.text, row.amount.text, row.border.tint:match("^%S+"),
-      (getLineHeight(row.name)), (getLineHeight(row.amount)))
+    assert(row.icon:IsVisible() and not row.border:IsVisible(), "the icon of the sample has a border")
+    return ("%s, %s, %g %g"):format(row.name.text, row.amount.text, (getLineHeight(row.name)),
+      (getLineHeight(row.amount)))
   end
 
   -- Where the player sees the right end of that amount, from the left edge of the page
@@ -767,7 +768,7 @@ do
   for index, size in ipairs({ 1, 0.8571, 1, 1.1429, 1.4286, 1.7143, 2 }) do
     game.list("Text Size").choose(SIZES[index])
     expectEqual("the sample at " .. SIZES[index], game.sample(),
-      ("Items, 4g 20s, 0.7, %g %g"):format(12 * size, 14 * size))
+      ("Items, 4g 20s, %g %g"):format(12 * size, 14 * size))
     expectEqual("the page at " .. SIZES[index], game.measureAll(), places)
     local _, nameRight, top, bottom = game.edgesOf(row.name)
     local amountLeft, amountRight = game.edgesOf(row.amount)
@@ -776,7 +777,7 @@ do
   end
   game.list("Text Size").choose("Same as the game")
   game.setScale(2)
-  expectEqual("the sample with the game at 200%", game.sample(), "Items, 4g 20s, 0.7, 24 28")
+  expectEqual("the sample with the game at 200%", game.sample(), "Items, 4g 20s, 24 28")
   expectEqual("the page with the game at 200%", game.measureAll(), places)
 
   -- With coins, which the client draws further right: they end where the sum ends without them.
@@ -807,9 +808,9 @@ for _, isOpen in ipairs({ true, false }) do -- colorblind mode, while the page i
     if not isOpen then game.options.show() end
   end
   change(true)
-  expectEqual("the sample in colorblind mode" .. at, game.sample(), "Items, 4 gold 20 silver, 0.7, 12 14")
+  expectEqual("the sample in colorblind mode" .. at, game.sample(), "Items, 4 gold 20 silver, 12 14")
   change(false)
-  expectEqual("the sample without colorblind mode" .. at, game.sample(), "Items, 4g 20s, 0.7, 12 14")
+  expectEqual("the sample without colorblind mode" .. at, game.sample(), "Items, 4g 20s, 12 14")
 end
 
 do -- a page that is not in sight costs nothing

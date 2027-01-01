@@ -742,13 +742,21 @@ end
 resetButton:SetScript("OnClick", reset)
 tracker.smallResetButton:SetScript("OnClick", reset)
 
--- After the player has deleted this entry from the history. If its amounts stand in the tracker, they go at once, and
--- before its list does: an error in that window must not leave them there.
-function ns.dropSaved(entry)
+-- Lets go of the amounts of this entry if they stand in the tracker.
+local function forgetSaved(entry)
   if ns.forgetEnd(tracker, entry) and tracker:IsVisible() then
     draw()
   end
-  ns.closeLoot(entry) -- from LootWindow.lua
+end
+
+-- After the player has deleted this entry from the history. Its amounts go at once, and so does its list. Each on its
+-- own, so that an error in one of them does not keep the other one there. The first error goes on to the caller.
+function ns.dropSaved(entry)
+  local isForgotten, message = pcall(forgetSaved, entry)
+  local isClosed, otherMessage = pcall(ns.closeLoot, entry) -- from LootWindow.lua
+  if not (isForgotten and isClosed) then
+    error(isForgotten and otherMessage or message, 0)
+  end
 end
 
 historyButton:SetScript("OnClick", function()

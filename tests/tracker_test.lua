@@ -3184,7 +3184,7 @@ for _, scale in ipairs({ 1, 2 }) do
       expectSame("at rest again", savedWith("1g 80s"))
       press("Start")
       press("Reset")
-      expectSame("nothing was saved", TOO_SHORT)
+      expectSame("under a minute", TOO_SHORT)
     end
   end
 end
@@ -5031,11 +5031,11 @@ do -- Nothing of one session is there after the next one, however that ends.
   end
   farm(60)
   game.press("Reset")
-  expectEqual("after a Reset that saved", game.leftBehind(), "500 0, 60 seconds")
+  expectEqual("after one minute and Reset", game.leftBehind(), "500 0, 60 seconds")
   farm(20)
   game.press("Reset")
-  expectResting("a second Reset", game, TOO_SHORT)
-  expectEqual("after the second Reset", game.leftBehind(), "It was under one minute.")
+  expectResting("after 20 seconds and Reset", game, TOO_SHORT)
+  expectEqual("what that leaves behind", game.leftBehind(), "It was under one minute.")
 
   -- The door of another dungeon, and a click on "Start" in a paused session there
   farm(60)
@@ -5403,7 +5403,7 @@ for name, session in pairs({
         table.insert(result, standIns.describe(game.leave()))
         results[index] = table.concat(result, "\n")
       end
-      expectEqual("Reset in the small form and in the large one" .. at, results[2], results[1])
+      expectEqual("both buttons for Reset" .. at, results[2], results[1])
       expectEqual("its sound" .. at, results[1]:match("^[^\n]*"), "off")
     end
   end
@@ -5451,7 +5451,7 @@ do -- While it is there: one tooltip at a time, the click takes it away, and a s
   expectTooltip("on the button of the next session", game, BELOW .. RESET_HINT)
   game.wait(40)
   game.clickSmallReset()
-  expectEqual("by accident in the first minute", game.small(),
+  expectEqual("the small Reset after 40 seconds", game.small(),
     "Not saved | It was under one minute. | play")
   expectEqual("nothing more was saved", #game.savedHistory(), 1)
 end
@@ -5462,7 +5462,7 @@ for scale = 1, 2, 0.25 do
   local saved = farmed({ activeSeconds = 123 * 3600 + 45 * 60 + 7 })
   saved.scale = scale
   local game = openSmall(saved, 1000, "login")
-  expectEqual("long hours at " .. scale, game.small(), "2s 74c | 123:45:07 | Paused | play")
+  expectEqual("a time with nine signs at " .. scale, game.small(), "2s 74c | 123:45:07 | Paused | play")
   local reset = game.GoblinHubGoldTracker.smallResetButton
   local _, timeRight = game.see("clock")
   local pausedLeft, pausedRight = game.see("paused")
@@ -6880,14 +6880,14 @@ do -- It stood at the lower edge of the screen when it was 26 lower, without its
 end
 
 -- The ground of all three windows, which no form, no Text Size, no amount and no closing touches again. If a later
--- client lacks a piece of it, or does not let it have a color, each window opens all the same.
+-- client lacks a piece of it, or does not let it have a color, each window opens all the same, and no piece is dark.
 for _, case in ipairs({
   {}, { groundLacks = "Bg" }, { groundLacks = "BottomLeft" }, { groundLacks = "BottomRight" },
   { groundLacks = "BottomEdge" }, { groundLacks = "TopSection" }, { failingPiece = "BottomLeft" },
-  { failingPiece = "TopSection" },
+  { failingPiece = "BottomRight" }, { failingPiece = "BottomEdge" }, { failingPiece = "TopSection" },
 }) do
   local game = newGame(case, 1000, "login")
-  if not case.failingPiece then game.checkGround() end
+  game.checkGround()
   openInOrder(game, "gold history")
   game.press("Start")
   game.lootCoins(2, 0)
@@ -6901,7 +6901,7 @@ for _, case in ipairs({
     game[name]:Hide()
   end
   game.type("")
-  if not case.failingPiece then game.checkGround() end
+  game.checkGround()
   expectEqual("errors about the ground", game.errors, 0)
 end
 

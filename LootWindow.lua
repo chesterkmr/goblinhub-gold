@@ -799,10 +799,17 @@ function ns.isLootRightOf(other)
     and window:GetBottom() < other:GetTop() and window:GetTop() > other:GetBottom()
 end
 
--- Closes the window without a sound if it shows the loot of this entry.
+-- After the player has deleted this entry from the history. Closes the window without a sound if it shows its loot.
+-- After a door the window can still show the lines of the session before, because the player reads there. If these are
+-- the lines of this entry, it goes on with the running session at once, as if the player had stopped reading. No other
+-- deletion moves anything. The entry has got the very table with the lines of its session, see ns.moveLines.
 function ns.closeLoot(entry)
   if shown == entry then
     window:Hide()
+  elseif not shown and window:IsVisible() and amounts and amounts ~= ns.getGoldSession()
+    and amounts.lines == entry.lines then
+    isOutdated = true
+    letIn()
   end
 end
 

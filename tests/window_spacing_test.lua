@@ -462,7 +462,7 @@ local function playTracker(game, plain, language)
     game.playSession(session)
     local sizes = readSizes()
     game.press(window.resetButton)
-    assert(window.words.amount:IsVisible(), "nothing was saved: " .. what)
+    assert(window.words.amount:IsVisible(), "no amount per hour stands there: " .. what)
     measureResting("saved, " .. what, sizes)
   end
   -- What Reset leaves behind, and the first minute. Each state of the window in which it says words in place of the
@@ -530,7 +530,7 @@ local function playTracker(game, plain, language)
     game.playSession(newSession(TIMES[1], false, { items = amount }))
     game.press(window.resetButton)
     game.switchTSM(true)
-    assert(window.words.amount:IsVisible(), "nothing was saved")
+    assert(window.words.amount:IsVisible(), "no amount per hour stands there")
     measureForms(AMOUNTS_IN_WORDS[index] .. ", saved without a second value")
   end
   -- The highest sum there can be, 200,000,000 gold, in the shortest time that has a value per hour, and one too high

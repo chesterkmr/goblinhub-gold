@@ -252,7 +252,15 @@ local function newGame(entries, session, texts, startScale, ourSize, trackerWind
 
   local window, tracker = game.GoblinHubGoldHistory, game.GoblinHubGoldTracker
   standIns.addClearing(game, created, window, boxes)
-  function game.breakFunction(name) ns[name] = function() error("broken by the test") end end
+  -- From now on this function raises an error, and the list game.reported gets what the addon hands on of that.
+  -- look: runs before that, left out for nothing
+  function game.breakFunction(name, look)
+    game.reported = {}
+    ns[name] = function()
+      if look then look() end
+      error("broken by the test")
+    end
+  end
   -- Everything that is saved but the history itself
   function game.saved() return standIns.describeOthers(globals.GoblinHubGoldDB, globals.GoblinHubGoldCharacterDB) end
 
@@ -784,8 +792,8 @@ do
   game.press("Start")
   game.farm(3600, 100)
   game.press("Reset")
-  expectEqual("the second session", game.best(), "3g | Duskwood | 12/24/26 30 Min Anna")
-  expectEqual("the second session, size", game.size(), SIZE)
+  expectEqual("two saved, best session", game.best(), "3g | Duskwood | 12/24/26 30 Min Anna")
+  expectEqual("two saved, size", game.size(), SIZE)
   for index, expected in ipairs({ "1s | " .. ONLY_ONE, NO_BEST }) do -- the better one goes first
     game.askToDelete(1)
     game.box.press("Delete")
@@ -2148,8 +2156,8 @@ do
   local question = game.box.question
   expectEqual("how the question behaves", table.concat({
     question.button1, question.button2, question.timeout, tostring(question.whileDead), tostring(question.multiple),
-    tostring(question.exclusive),
-  }, " "), "Delete Cancel 0 true nil nil")
+    tostring(question.exclusive), tostring(question.skipGamepadAutoFocus),
+  }, " "), "Delete Cancel 0 true nil nil true")
   expectEqual("not deleted before the answer", zonesIn(entries), "Felwood, Westfall, Tanaris")
 
   game.cover(true) -- the question lies over the row
@@ -2405,8 +2413,9 @@ do
     button1 = question.button1, button2 = question.button2, timeout = question.timeout, whileDead = question.whileDead,
     hideOnEscape = question.hideOnEscape, showAlert = question.showAlert,
     enter = tostring(question.enterClicksFirstButton), cover = tostring(question.fullScreenCover),
+    waitsForGamepad = question.skipGamepadAutoFocus,
   }), "button1 Delete, button2 Cancel, cover nil, enter nil, hideOnEscape true, showAlert true, timeout 0, "
-    .. "whileDead true")
+    .. "waitsForGamepad true, whileDead true")
   game.clearBox.press("Delete")
   expectEqual("the question after Delete", game.clearBox.isOpen, false)
   expectEqual("the button after Delete", game.clearButton:IsVisible(), false)
@@ -2450,7 +2459,7 @@ end
 
 -- What is saved while it asks stays, and so does what has gone by itself. isAnew: whether the player asks once more
 for _, isAnew in ipairs({ false, true }) do
-  local at = isAnew and ", asked anew" or ""
+  local at = isAnew and ", after another click" or ""
   local entries = threeEntries()
   local game = open(entries)
   game.askToClear()
@@ -2537,21 +2546,56 @@ do -- So many that unpack would raise an error
   expectEqual("very many, the window", game.best(), NO_BEST)
 end
 
--- An error in another window: the history shows what is saved all the same, after a deletion of one and of all.
+-- An error in another window, here at every session: the history has drawn itself before it comes, after a deletion of
+-- one and of all, and it is handed on once.
 for _, name in ipairs({ "closeLoot", "forgetEnd" }) do
   local entries = threeEntries()
+  for _ = 1, 40 do table.insert(entries, newEntry(1, "Ashenvale", 3600, "Anna", 1)) end
   local game = open(entries)
   game.press("Reset")
-  game.breakFunction(name)
+  local calls, zones = 0, nil
+  game.breakFunction(name, function()
+    calls = calls + 1
+    zones = zones or game.zones()
+  end)
   game.askToDelete(2)
-  expectEqual("one goes with an error in " .. name, pcall(game.box.press, "Delete"), false)
-  expectEqual("what is saved after an error in " .. name, zonesIn(entries), "Duskwood, Westfall, Tanaris")
-  expectEqual("what the rows say after an error in " .. name, game.zones(), "Duskwood, Westfall, Tanaris")
-  game.askToClear()
-  expectEqual("all go with an error in " .. name, pcall(game.clearBox.press, "Delete"), false)
+  game.box.press("Delete")
+  expectEqual("what the rows said when it came, " .. name, zones, "Duskwood, Westfall, Tanaris, Ashenvale, Ashenvale")
+  expectEqual("what is saved after an error in " .. name, zonesIn(entries):sub(1, 27), "Duskwood, Westfall, Tanaris")
+  expectEqual("one error handed on, " .. name, #game.reported .. " " .. calls, "1 1")
+  assert(game.reported[1]:find("broken by the test", 1, true), "another error: " .. game.reported[1])
+  game.clear()
   expectEqual("nothing is saved after an error in " .. name, #entries, 0)
   expectEqual("the window after an error in " .. name, game.best(), NO_BEST)
   expectEqual("the button after an error in " .. name, game.clearButton:IsVisible(), false)
+  expectEqual("one more of 43, " .. name, #game.reported .. " " .. calls, "2 44")
+end
+
+-- The tracker shows the amounts of one session and the list the loot of another one. One of both raises an error when
+-- it should let go, and the other one does so all the same, whichever session comes first in the history. The tracker
+-- draws with the first of these functions, and the list closes with the second.
+for _, name in ipairs({ "clearRow", "markLoot" }) do
+  for _, isAbove in ipairs({ false, true }) do
+    local at = (", an error in %s, the other session %s"):format(name, isAbove and "above it" or "below it")
+    local entries = threeEntries()
+    local game = open(entries, { startedAt = isAbove and newEntry(1).startedAt or nil })
+    game.press("Reset")
+    expectEqual("the place of the saved session" .. at, entries[isAbove and 4 or 1].zone, "Duskwood")
+    entries[2].lines = { entries[2].startedAt .. " 100" }
+    game.point(2)
+    game.click()
+    assert(game.loot() ~= "", "the list is not open" .. at)
+    game.breakFunction(name)
+    game.clear()
+    expectEqual("nothing is saved" .. at, #entries, 0)
+    expectEqual("the history" .. at, game.best(), NO_BEST)
+    expectEqual("the list" .. at, game.GoblinHubGoldLoot:IsShown(), false)
+    if name ~= "clearRow" then -- without it the tracker cannot be drawn
+      expectEqual("the words of the tracker" .. at, standIns.readWords(game.GoblinHubGoldTracker),
+        "No session / Start one to count your gold.")
+    end
+    expectEqual("errors handed on" .. at, #game.reported, 1)
+  end
 end
 
 -- The place in the list. The deleted entry is the widest one, so the window gets narrower too.

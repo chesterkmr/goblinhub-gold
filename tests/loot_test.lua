@@ -3089,7 +3089,7 @@ end
 
 -- The session that Reset has just saved is deleted with its loot in the window: that closes without a sound, the button
 -- comes out, and a click on it says that there is no session. Also if something raises an error meanwhile: the session
--- is gone for good, and the tracker has nothing of it as soon as it is drawn.
+-- is gone for good, the other one of the two lets go all the same, and the error is handed on once.
 for _, broken in ipairs({ false, "closeLoot", "clearRow" }) do
   for _, isListOpen in ipairs({ true, false }) do
     local at = (", %s, the list %s"):format(broken and broken .. " broken" or "nothing broken",
@@ -3104,8 +3104,13 @@ for _, broken in ipairs({ false, "closeLoot", "clearRow" }) do
       "2, " .. (isListOpen and PRESSED_IN or AT_REST))
     game.takeSounds()
     game.askToDeleteSaved(1)
-    local isWithoutError, message = pcall(game.box.press, "Delete")
-    assert(isWithoutError or message:find("broken by the test", 1, true), message)
+    game.reported = broken and {} or nil
+    game.box.press("Delete")
+    if broken then
+      expectEqual("errors handed on" .. at, #game.reported, 1)
+      assert(game.reported[1]:find("broken by the test", 1, true), game.reported[1])
+      expectEqual("the list, which is closed or cannot be" .. at, game.isOpen(), broken == "closeLoot" and isListOpen)
+    end
     expectEqual("what is left in the history" .. at, #game.history() .. " " .. game.entry(1).copper, "1 1001")
     expectEqual("whose amounts the tracker has" .. at, game.getEndedEntry(), nil)
     expectEqual("no sound" .. at, game.takeSounds(), "")
@@ -3199,6 +3204,69 @@ do -- The list of what is not deleted stays open: of a running and of a paused s
     expectEqual("the session, and then " .. word, standIns.describe(game.session()), fields)
     if word == "Resume" then game.press("Resume") end
   end
+end
+
+-- After a door the list still shows the session before, because the player reads in it. If that very session is
+-- deleted, alone or with all others, the list goes on with the running one at once, and what was looted there lights up
+-- as it does when the player has read. Another deletion moves nothing. doors: how many came since.
+for name, case in pairs({
+  ["this one"] = { doors = 1, place = 1, goesOn = true }, ["all of them"] = { doors = 1, goesOn = true },
+  ["another one"] = { doors = 1, place = 3 }, ["this one after two doors"] = { doors = 2, place = 2, goesOn = true },
+  ["the one between two doors"] = { doors = 2, place = 1 }, ["all after two doors"] = { doors = 2, goesOn = true },
+}) do
+  local at = ", " .. name .. " is deleted"
+  local game = openInStratholme({ hasTSM = true }, 3)
+  game.drag(game.GoblinHubGoldHistory, 1000, 100)
+  game.clickList()
+  game.drag(game.GoblinHubGoldLoot, 300, 100)
+  for _ = 1, 15 do game.loot(SILK) end
+  game.pass(600)
+  game.scroll(4)
+  local before, top = game.lines(), game.top()
+  game.enter("Scholomance")
+  if case.doors == 2 then
+    game.lootCoins(700)
+    game.pass(100)
+    game.enter("Dire Maul")
+  end
+  game.lootCoins(200)
+  game.loot(SWORD)
+  expectEqual("what waits" .. at, game.new() .. ", " .. game.top(), "2 new, " .. top)
+  local count = #game.history()
+  expectEqual("how many are saved" .. at, count, 3 + case.doors)
+  local read = game.entry(case.doors)
+  expectEqual("the session in which the player reads" .. at, #read.lines, 15)
+  game.takeSounds()
+  game.flashes()
+
+  if case.place then
+    game.askToDeleteSaved(case.place)
+    expectEqual("nothing moves before the answer" .. at, game.countKept(before), "10 moved by 0")
+    game.box.press("Delete")
+  else
+    game.clear()
+  end
+  expectEqual("how many are left" .. at, #game.history(), case.place and count - 1 or 0)
+  expectEqual("no sound" .. at, game.takeSounds(), "")
+  expectEqual("the window stays open" .. at, game.isOpen(), true)
+  if case.goesOn then
+    local time = case.doors == 2 and "12:11:40" or "12:10:00"
+    expectEqual("the running session" .. at, game.top():match("^(.-) | Started"), "1g 2s | Auction 24g 2s | Running")
+    expectEqual("its lines" .. at, game.rows(), time .. " Gladius | 1g | 24g\n" .. time .. " Coins | 2s | 2s")
+    expectEqual("what lights up" .. at, game.flashes(), "1 2")
+    expectEqual("nothing waits any more" .. at, game.new(), "")
+    expectEqual("the list is at its top" .. at, game.isAtTop(), true)
+  else
+    expectEqual("the lines stay where they are" .. at, game.countKept(before), "10 moved by 0")
+    expectEqual("the top stays" .. at, game.top(), top)
+    expectEqual("the same waits" .. at, game.new(), "2 new")
+    game.scroll(-4)
+    game.nextTimers()
+    expectEqual("the running session after reading" .. at, game.top():match("^[^|]+"), "1g 2s ")
+  end
+  expectEqual("the button" .. at, game.button(), PRESSED_IN)
+  game.lootCoins(300)
+  expectEqual("the next line comes in" .. at, game.row(1):match("| (.-) |") .. game.new(), "3s")
 end
 
 do -- What is saved while the game asks stays with its list, also if that is the one in the window.

@@ -54,6 +54,7 @@ read_globals = {
   "GameTooltip_SetTitle",
   "GetCursorPosition",
   "GetCVarBool",
+  "geterrorhandler",
   "GetFontInfo",
   "GetInstanceInfo",
   "GetMinimapShape", -- of other addons, so it can be missing
@@ -84,6 +85,7 @@ read_globals = {
   "NineSliceUtil",
   "NORMAL_FONT_COLOR",
   "NUM_CONTAINER_FRAMES",
+  "PANEL_BACKGROUND_COLOR",
   "PARENS_TEMPLATE",
   "PlaySound",
   "PREVIEW",

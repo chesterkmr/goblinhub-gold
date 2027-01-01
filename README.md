@@ -1,13 +1,13 @@
-# GoblinHub Gold
+# GoldStacks
 
-A WoW Forever addon that shows how much gold you make per hour, from the coins you loot and the vendor price of the items.
+GoldStacks is a gold tracker for WoW Forever. It shows your gold per hour, from the coins you loot and the vendor price of the items.
 
 - A loot list has every coin and item you got, with the time and what it's worth.
 - Finished sessions go into a history for all your characters, so you can see where you make the most gold.
 - A button at the minimap opens the tracker and shows when your session is paused.
 - If you have the addon TradeSkillMaster, you can turn on auction prices, which show what your loot is worth at the auction house.
 
-Everything but the auction prices works without any other addon. GoblinHub Gold is still in development, and its own texts are in English, whatever language your game is in. If you want to see your XP per hour too, there's [GoblinHub XP](https://github.com/chesterkmr/goblinhub-xp).
+Everything but the auction prices works without any other addon. GoldStacks is still in development, and its own texts are in English, whatever language your game is in. If you want to see your XP per hour too, there's [GoblinHub XP](https://github.com/chesterkmr/goblinhub-xp).
 
 [Install](#install) · [Commands](#commands) · [Report a problem](#report-a-problem)
 
@@ -51,7 +51,7 @@ At the top is your best session. It's picked by vendor price, even while auction
 
 ## Auction prices
 
-Auction prices are off at first. If you have TradeSkillMaster and its desktop app, type `/goblingold options` and tick "Auction prices", once for each character. If the box is gray, the note beside it says why.
+Auction prices are off at first. If you have TradeSkillMaster and its desktop app, type `/goldstacks options` and tick "Auction prices", once for each character. If the box is gray, the note beside it says why.
 
 The tracker and the loot list then show a second value called "Auction", and so does the history when you point at a session. It's the market value of your loot on your realm, or the average of your region if your realm has none.
 
@@ -61,7 +61,7 @@ The tracker and the loot list then show a second value called "Auction", and so 
 - What you loot while auction prices are off counts in "Auction" at its vendor price for good. A session in which they were never on doesn't get an auction value later either.
 - Defaults in the options turns auction prices off again, but only for the character you're playing.
 
-Auction prices: Pricing data from TradeSkillMaster (https://tradeskillmaster.com). GoblinHub Gold is neither from TradeSkillMaster nor endorsed by it.
+Auction prices: Pricing data from TradeSkillMaster (https://tradeskillmaster.com). GoldStacks is neither from TradeSkillMaster nor endorsed by it.
 
 ## The button at the minimap
 
@@ -69,11 +69,13 @@ Click it to show or hide the tracker, right-click it for the options, and drag i
 
 - At first it may lie on another addon's button. Drag it away once, and it stays where you put it.
 - Addons that arrange or fade the buttons at the minimap, such as BasicMinimap and SexyMap, leave this one alone.
-- To hide it, untick "Minimap button" in the options. You can still open the tracker with `/goblingold` or from the game's addon list at the minimap.
+- To hide it, untick "Minimap button" in the options. You can still open the tracker with `/goldstacks` or from the game's addon list at the minimap.
 
 The options also have the text size, the switch for auction prices, and Reset Position for windows you've moved.
 
 ## Install
+
+GoldStacks used to be called GoblinHub Gold, and its zip and folder are still named `GoblinHubGold`. Don't rename the folder, because the game finds your saved sessions by its name.
 
 1. Open the [Releases page](https://github.com/chesterkmr/goblinhub-gold/releases). Under Assets of the newest version, download the zip whose name starts with `GoblinHubGold`, not "Source code".
 2. Unzip it into `World of Warcraft/_forever_/Interface/AddOns`, so that `AddOns/GoblinHubGold/GoblinHubGold.toc` exists.
@@ -81,18 +83,18 @@ The options also have the text size, the switch for auction prices, and Reset Po
 
 To update, replace the old `GoblinHubGold` folder with the new one and restart the game. Your settings, sessions, history and loot lists are kept.
 
-If the game lists GoblinHub Gold as out of date, tick "Load out of date AddOns" in the AddOns list.
+If the game lists GoldStacks as out of date, tick "Load out of date AddOns" in the AddOns list.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `/goblingold` | Shows or hides the tracker |
-| `/goblingold options` | Opens the options |
+| `/goldstacks` | Shows or hides the tracker |
+| `/goldstacks options` | Opens the options |
 
 ## Report a problem
 
-Open an issue on the [Issues page](https://github.com/chesterkmr/goblinhub-gold/issues). Say which version of GoblinHub Gold you have, which language your game is in and what you did, and add a screenshot or the text of the Lua error.
+Open an issue on the [Issues page](https://github.com/chesterkmr/goblinhub-gold/issues). Say which version of GoldStacks you have, which language your game is in and what you did, and add a screenshot or the text of the Lua error.
 
 If loot was counted wrongly, name the item and add a screenshot of its line in the chat. If it's about the button, say which other addons change your minimap.
 

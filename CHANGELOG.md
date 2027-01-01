@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.1.3-alpha
+
+GoblinHub Gold is now called GoldStacks, so look for that name in the AddOns list and in the options. Your sessions, history, loot lists and settings are kept.
+
+- The command is now `/goldstacks`. `/goblingold` still works.
+- The folder is still named `GoblinHubGold`, so replace the old one with the new one as usual.
+
+Restart the game after the update, whichever version you're coming from.
+
+[How to install](https://github.com/chesterkmr/goblinhub-gold#install), and where to [report a problem](https://github.com/chesterkmr/goblinhub-gold#report-a-problem).
+
 ## v0.1.2-alpha
 
 After Reset, the tracker now shows what you've just saved: your gold per hour, and the amounts grayed out. The small window has a Reset button too, and you can clear your whole history at once.
@@ -13,8 +24,6 @@ After Reset, the tracker now shows what you've just saved: your gold per hour, a
 - All windows are darker, so the chat behind them hardly shows through. Long item names in the loot list have more room.
 
 Coming from v0.1.1-alpha, `/reload` is enough.
-
-[How to install](https://github.com/chesterkmr/goblinhub-gold#install), and where to [report a problem](https://github.com/chesterkmr/goblinhub-gold#report-a-problem).
 
 Auction prices: Pricing data from TradeSkillMaster (https://tradeskillmaster.com). GoblinHub Gold is neither from TradeSkillMaster nor endorsed by it.
 

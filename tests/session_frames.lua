@@ -94,7 +94,7 @@ function standIns.addClearing(game, created, history, boxes)
       game.clearButton = object
     end
   end
-  local button, box = game.clearButton, boxes.GOBLINHUBGOLD_DELETE_ALL_SESSIONS
+  local button, box = game.clearButton, boxes.GOLDSTACKS_DELETE_ALL_SESSIONS
   game.clearBox = box
   function game.askToClear()
     assert(button:IsVisible() and not button.isDisabled, "the history cannot be cleared")
@@ -284,7 +284,7 @@ end
 function standIns.hasPauseSign(game, created)
   local shown = {}
   for _, object in ipairs(created) do
-    if object.parent == game.GoblinHubGoldMinimapButton and (object.width == 12 or object.color == "1 1 1") then
+    if object.parent == game.GoldStacksMinimapButton and (object.width == 12 or object.color == "1 1 1") then
       table.insert(shown, object:IsVisible())
     end
   end
@@ -295,7 +295,7 @@ end
 -- Opens a window that stands where the XP window will, with nothing in it.
 -- tracker: as for ns.placeWindow.
 function standIns.openPlain(ns, width, height, tracker)
-  local window = ns.createWindow("GoblinHubGoldPlain", "Plain")
+  local window = ns.createWindow("GoldStacksPlain", "Plain")
   ns.makeMovable(window, function() end)
   window:SetSize(width, height)
   window:Show()
@@ -817,7 +817,7 @@ function standIns.newHistoryGlobals(createFrame, game)
   -- entry, wherever that stands now: ScrollBoxListView.lua:692-768 in the same folder.
   -- For the tests it has scroll, getRows and takeCost.
   local function initList(list, scrollBar, view)
-    local visibleRows = list.parent.parent == game.GoblinHubGoldLoot and 10 or 5
+    local visibleRows = list.parent.parent == game.GoldStacksLoot and 10 or 5
     list.scrollBar = scrollBar
     local provider, share = { entries = {} }, 0
     local fullHeight = 0 -- of all rows, worked out only when the list gets other entries
@@ -1051,7 +1051,7 @@ function standIns.newHistoryGlobals(createFrame, game)
     end,
   }
   for name, value in pairs(questionGlobals) do globals[name] = value end
-  return globals, boxes.GOBLINHUBGOLD_DELETE_SESSION, boxes
+  return globals, boxes.GOLDSTACKS_DELETE_SESSION, boxes
 end
 
 -- The client's texts that a tracker reads messages by: [language][name] = text. Each tracker adds its own.

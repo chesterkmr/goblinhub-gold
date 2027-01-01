@@ -1,4 +1,4 @@
-package-as: GoblinHubGold
+package-as: GoldStacks
 manual-changelog:
   filename: CHANGELOG.md
   markup-type: markdown

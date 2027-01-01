@@ -118,9 +118,9 @@ end
 -- The game's red button. words: every text it can show. It starts with the first.
 function ns.createButton(window, words)
   local button = CreateFrame("Button", nil, window.body or window.content, "UIPanelButtonTemplate")
-  button:SetNormalFontObject("GoblinHubGoldFontNormal")
-  button:SetHighlightFontObject("GoblinHubGoldFontHighlight")
-  button:SetDisabledFontObject("GoblinHubGoldFontDisable")
+  button:SetNormalFontObject("GoldStacksFontNormal")
+  button:SetHighlightFontObject("GoldStacksFontHighlight")
+  button:SetDisabledFontObject("GoldStacksFontDisable")
   button:SetHitRectInsets(0, 0, -BUTTON_CLICK_OVERHANG, -BUTTON_CLICK_OVERHANG)
   button:SetText(words[1])
   button.words = words
@@ -166,14 +166,14 @@ function ns.createSessionWindow(name, title)
   window:SetTitleOffsets(TITLE_LEFT, TITLE_RIGHT)
 
   window.clockBox = CreateFrame("Frame", nil, content)
-  window.clock = window.clockBox:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNumber")
+  window.clock = window.clockBox:CreateFontString(nil, "ARTWORK", "GoldStacksFontNumber")
   window.clock:SetPoint("LEFT", window.clockBox, "LEFT", 0, 0) -- so that only the digits that change move
 
   -- Everything below the clock. The parts of it still hang on the content, which it covers.
   window.body = CreateFrame("Frame", nil, content)
   window.body:SetAllPoints(content)
   window.barBox = ns.createBarBox(window)
-  window.note = window.body:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontHighlightSmall")
+  window.note = window.body:CreateFontString(nil, "ARTWORK", "GoldStacksFontHighlightSmall")
   window.note:SetPoint("TOP", window.barBox, "BOTTOM", 0, 0)
 
   window.divider = window.body:CreateTexture(nil, "ARTWORK")
@@ -387,7 +387,7 @@ end
 -- Makes name and icon of a row gray and its amounts a little pale, or gives them their colors back. What the row says
 -- stays. isResting: true without a session
 function ns.restRow(row, isResting)
-  row.name:SetFontObject(isResting and "GoblinHubGoldFontDisable" or "GoblinHubGoldFontNormal")
+  row.name:SetFontObject(isResting and "GoldStacksFontDisable" or "GoldStacksFontNormal")
   local brightness = isResting and RESTING_ICON or 1
   row.icon:SetDesaturated(isResting)
   row.icon:SetVertexColor(brightness, brightness, brightness)
@@ -540,7 +540,7 @@ function ns.connectWindow(window, measureAndDraw, writeDetails, hasDetails)
   end)
 
   -- The owner is the window, not ns: an owner has one callback per event, and every window needs this one.
-  EventRegistry:RegisterCallback("GoblinHubGold.TextSize", function() measureInPlace() end, window)
+  EventRegistry:RegisterCallback("GoldStacks.TextSize", function() measureInPlace() end, window)
   return toggle, function() measureInPlace(true) end
 end
 

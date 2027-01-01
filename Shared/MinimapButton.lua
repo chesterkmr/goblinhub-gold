@@ -52,7 +52,7 @@ local function isSquare()
 end
 
 local function getAngle()
-  local angle = GoblinHubGoldDB.minimapAngle
+  local angle = GoldStacksDB.minimapAngle
   if type(angle) == "number" and angle >= 0 and angle <= 360 then return angle end
   return firstAngle
 end
@@ -117,7 +117,7 @@ local function followMouse()
   if not isTold(x) or not isTold(y) then return end
   local scale = Minimap:GetEffectiveScale()
   local mouseX, mouseY = GetCursorPosition()
-  GoblinHubGoldDB.minimapAngle = math.deg(math.atan2(mouseY / scale - y, mouseX / scale - x)) % 360
+  GoldStacksDB.minimapAngle = math.deg(math.atan2(mouseY / scale - y, mouseX / scale - x)) % 360
   place()
 end
 
@@ -151,14 +151,14 @@ function ns.drawMinimapButton()
 end
 
 function ns.isMinimapButtonOn()
-  return GoblinHubGoldDB.minimapButton ~= false
+  return GoldStacksDB.minimapButton ~= false
 end
 
 function ns.switchMinimapButton(isOn)
   if isOn then
-    GoblinHubGoldDB.minimapButton = nil -- on is the default, which saves nothing
+    GoldStacksDB.minimapButton = nil -- on is the default, which saves nothing
   else
-    GoblinHubGoldDB.minimapButton = false
+    GoldStacksDB.minimapButton = false
   end
   button:SetShown(isOn)
 end
@@ -170,7 +170,7 @@ end
 function ns.createMinimapButton(iconFile, angle)
   firstAngle = angle
   -- The addons that collect buttons go by the end of this name.
-  button = CreateFrame("Button", "GoblinHubGoldMinimapButton", Minimap)
+  button = CreateFrame("Button", "GoldStacksMinimapButton", Minimap)
   button:SetSize(BUTTON_SIZE, BUTTON_SIZE)
   button:SetFrameStrata("MEDIUM")
   button:SetFrameLevel(BUTTON_LEVEL)

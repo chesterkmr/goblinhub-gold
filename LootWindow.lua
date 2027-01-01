@@ -39,9 +39,9 @@ local WITHOUT_SESSION = { words = ns.NO_SESSION, line = "Press Start in the gold
 local MORNING, HALF_DAY = 1e9, 12 * 3600 -- any time, and as many seconds later it has the other one of AM and PM
 local USUAL_SUM = 888888 -- in copper. There is always room for 88 of each coin.
 
-local ROW_TEMPLATE = "GoblinHubGoldLootRowTemplate" -- from LootWindow.xml, which says why it is not "Frame"
+local ROW_TEMPLATE = "GoldStacksLootRowTemplate" -- from LootWindow.xml, which says why it is not "Frame"
 
-local window = ns.createListWindow("GoblinHubGoldLoot")
+local window = ns.createListWindow("GoldStacksLoot")
 local content, list, number, light = window.content, window.list, window.number, window.light
 window:SetTitle(ns.LOOT_TITLE)
 local secondLine = ns.createSecondLine(window)
@@ -60,14 +60,14 @@ ns.explainAuction(headArea, hangBeside, ns.AUCTION_OF_LOOT)
 local zone = ns.createZone(content) -- the place of a saved session, or whether the present one is running
 local facts = ns.newFacts({}, true)
 local savedFacts = facts.create(content)
-local started = content:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontHighlightSmall") -- in place of the facts
+local started = content:CreateFontString(nil, "ARTWORK", "GoldStacksFontHighlightSmall") -- in place of the facts
 
-local vendorHead = content:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNormal")
-local secondHead = headArea:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNormal") -- there, to lie above its strip
+local vendorHead = content:CreateFontString(nil, "ARTWORK", "GoldStacksFontNormal")
+local secondHead = headArea:CreateFontString(nil, "ARTWORK", "GoldStacksFontNormal") -- there, to lie above its strip
 secondHead:SetText(ns.AUCTION)
-local sentence = content:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontHighlight")
+local sentence = content:CreateFontString(nil, "ARTWORK", "GoldStacksFontHighlight")
 sentence:SetPoint("CENTER", list, "CENTER", sizes.LIST_TO_MIDDLE, 0)
-local note = content:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontHighlightSmall")
+local note = content:CreateFontString(nil, "ARTWORK", "GoldStacksFontHighlightSmall")
 
 -- "3 new", in the line of the heads
 local newButton = CreateFrame("Button", nil, content)
@@ -75,13 +75,13 @@ newButton:Hide()
 newButton.arrow = newButton:CreateTexture(nil, "ARTWORK")
 newButton.arrow:SetSize(ARROW_WIDTH, ARROW_HEIGHT)
 newButton.arrow:SetPoint("LEFT", newButton, "LEFT", sizes.ROW_OVERHANG, 0)
-newButton.label = newButton:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNormal")
+newButton.label = newButton:CreateFontString(nil, "ARTWORK", "GoldStacksFontNormal")
 newButton.label:SetPoint("LEFT", newButton.arrow, "RIGHT", GAP_AFTER_ARROW, 0)
 newButton.strip = ns.createStripFrame(newButton)
 newButton.strip:SetAlpha(sizes.STRIP_ALPHA)
 
 -- Never shows anything. The values are measured with it, because at that time there may be no row yet.
-local ruler = content:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNumber")
+local ruler = content:CreateFontString(nil, "ARTWORK", "GoldStacksFontNumber")
 
 local shown -- the entry of the history whose loot the window shows, nil for the running session
 -- What the last drawing went by: that entry or the session, nil without one, whether there is a second value, and
@@ -337,21 +337,21 @@ local function createRowParts(row)
   local parts = CreateFrame("Frame", nil, row) -- all but the day, so that a row with a day can hide them as one
   parts:SetAllPoints(row)
   row.parts = parts
-  row.time = parts:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontHighlightSmall")
+  row.time = parts:CreateFontString(nil, "ARTWORK", "GoldStacksFontHighlightSmall")
   row.time:SetPoint("LEFT", row, "LEFT", sizes.ROW_OVERHANG, 0)
   row.icon = parts:CreateTexture(nil, "ARTWORK")
   row.icon:SetSize(ICON_SIZE, ICON_SIZE)
   row.border = parts:CreateTexture(nil, "OVERLAY")
   row.border:SetTexture("Interface\\Common\\WhiteIconFrame")
   row.border:SetAllPoints(row.icon)
-  row.name = parts:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNormal")
+  row.name = parts:CreateFontString(nil, "ARTWORK", "GoldStacksFontNormal")
   row.name:SetPoint("LEFT", row.icon, "RIGHT", GAP_BEFORE_NAME, 0)
   row.name:SetJustifyH("LEFT")
   row.name:SetWordWrap(false) -- the client ends a name that is too long with "..."
-  row.count = parts:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontHighlight")
-  row.vendor = parts:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNumber")
-  row.second = parts:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNumber")
-  row.day = row:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNormal")
+  row.count = parts:CreateFontString(nil, "ARTWORK", "GoldStacksFontHighlight")
+  row.vendor = parts:CreateFontString(nil, "ARTWORK", "GoldStacksFontNumber")
+  row.second = parts:CreateFontString(nil, "ARTWORK", "GoldStacksFontNumber")
+  row.day = row:CreateFontString(nil, "ARTWORK", "GoldStacksFontNormal")
   row.day:SetPoint("LEFT", row, "LEFT", sizes.ROW_OVERHANG, 0)
   row.strip = ns.createStripFrame(row)
   row.strip:SetAlpha(sizes.STRIP_ALPHA)
@@ -376,7 +376,7 @@ end
 -- Writes a value into its column, or a word in place of it.
 -- copper: nil for the word. right: how far the column ends from the right end of the content
 local function drawValue(row, value, copper, word, right)
-  value:SetFontObject(copper and "GoblinHubGoldFontNumber" or "GoblinHubGoldFontHighlightSmall")
+  value:SetFontObject(copper and "GoldStacksFontNumber" or "GoldStacksFontHighlightSmall")
   value:SetText(copper and GetMoneyString(copper, true) or word)
   value:SetAlpha(not copper and word == SEARCH_LOADING_TEXT and sizes.LOADING_ALPHA or 1)
   ns.hangSum(value, ns.scale(sizes.ROW_TEXT), "RIGHT", row, "RIGHT", -sizes.ROW_OVERHANG - right, 0)
@@ -875,7 +875,7 @@ local function drawAnew()
   draw()
 end
 -- The owner is the window: an owner has one callback per event, and the other windows have their own.
-EventRegistry:RegisterCallback("GoblinHubGold.TextSize", drawAnew, window)
+EventRegistry:RegisterCallback("GoldStacks.TextSize", drawAnew, window)
 CVarCallbackRegistry:RegisterCallback("colorblindMode", drawAnew, window)
 CVarCallbackRegistry:RegisterCallback("timeMgrUseMilitaryTime", drawAnew, window)
 EventRegistry:RegisterCallback("ColorManager.OnColorDataUpdated", function()

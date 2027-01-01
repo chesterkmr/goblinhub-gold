@@ -41,7 +41,7 @@ local TEXT_SIZES = {
   { value = "gigantic", text = ACCESSIBILITY_FONT_SIZE_GIGANTIC_LABEL },
 }
 
-local RESET_QUESTION = "GOBLINHUBGOLD_RESET_POSITION"
+local RESET_QUESTION = "GOLDSTACKS_RESET_POSITION"
 
 local pages = {} -- all, from ns.createPage
 
@@ -136,12 +136,12 @@ function ns.createPage(name, question, text, reset)
   page:HookScript("OnShow", function()
     EventRegistry:RegisterCallback("ColorManager.OnColorDataUpdated", ns.drawOptions, page)
     CVarCallbackRegistry:RegisterCallback("colorblindMode", ns.drawOptions, page)
-    EventRegistry:RegisterCallback("GoblinHubGold.TextSize", ns.drawOptions, page)
+    EventRegistry:RegisterCallback("GoldStacks.TextSize", ns.drawOptions, page)
   end)
   page:HookScript("OnHide", function()
     EventRegistry:UnregisterCallback("ColorManager.OnColorDataUpdated", page)
     CVarCallbackRegistry:UnregisterCallback("colorblindMode", page)
-    EventRegistry:UnregisterCallback("GoblinHubGold.TextSize", page)
+    EventRegistry:UnregisterCallback("GoldStacks.TextSize", page)
     hideQuestions()
   end)
   return page
@@ -330,7 +330,7 @@ function ns.addTextSize(page, where, addSample)
       :format(where, ACCESSIBILITY_FONT_SIZE_LABEL, ACCESSIBILITY_LABEL),
     TEXT_SIZES, ns.getTextSize,
     function(word)
-      GoblinHubGoldDB.textSize = word
+      GoldStacksDB.textSize = word
       ns.applyTextSize()
     end)
   if addSample then

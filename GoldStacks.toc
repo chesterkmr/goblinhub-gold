@@ -3,14 +3,13 @@
 ## Notes: Your gold per hour, a list of your loot, and a history of your sessions.
 ## Author: chesterkmr
 ## Version: @project-version@
-## Category: GoblinHub
-## Group: GoblinHubGold
+## Group: GoldStacks
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
-## AddonCompartmentFunc: GoblinHubGoldMinimapClick
-## AddonCompartmentFuncOnEnter: GoblinHubGoldMinimapEnter
-## AddonCompartmentFuncOnLeave: GoblinHubGoldMinimapLeave
-## SavedVariables: GoblinHubGoldDB
-## SavedVariablesPerCharacter: GoblinHubGoldCharacterDB
+## AddonCompartmentFunc: GoldStacksMinimapClick
+## AddonCompartmentFuncOnEnter: GoldStacksMinimapEnter
+## AddonCompartmentFuncOnLeave: GoldStacksMinimapLeave
+## SavedVariables: GoldStacksDB
+## SavedVariablesPerCharacter: GoldStacksCharacterDB
 
 Addon.lua
 Shared\Fonts.xml

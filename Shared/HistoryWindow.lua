@@ -98,7 +98,7 @@ end
 -- Returns the text for the name, with its signs in the fields front and behind. They are textures of the parent itself,
 -- so that the line with the facts, which is a frame, lies above them.
 function ns.createZone(parent)
-  local zone = parent:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNormal")
+  local zone = parent:CreateFontString(nil, "ARTWORK", "GoldStacksFontNormal")
   zone.front, zone.behind = parent:CreateTexture(nil, "ARTWORK"), parent:CreateTexture(nil, "ARTWORK")
   return zone
 end
@@ -157,7 +157,7 @@ function ns.newFacts(moreColumns, marksIncomplete)
   function facts.create(parent)
     local line = CreateFrame("Frame", nil, parent)
     local function addText(name)
-      line[name] = line:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontHighlightSmall")
+      line[name] = line:CreateFontString(nil, "ARTWORK", "GoldStacksFontHighlightSmall")
     end
     for _, column in ipairs(columns) do
       addText(column.name)
@@ -282,19 +282,19 @@ function ns.createHistory(kind)
   local bestFacts = facts.create(content)
 
   -- In the empty place of the last row. It grows upwards.
-  local leftOut = content:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontHighlightSmall")
+  local leftOut = content:CreateFontString(nil, "ARTWORK", "GoldStacksFontHighlightSmall")
   leftOut:SetPoint("BOTTOM", list, "BOTTOM", sizes.LIST_TO_MIDDLE, GAP_BESIDE_LEFT_OUT)
   leftOut:SetText(ns.LEFT_OUT)
 
   -- In the places of zone and facts on top, while there is only one entry.
-  local upperNote = content:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNormal")
-  local lowerNote = content:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontHighlightSmall")
+  local upperNote = content:CreateFontString(nil, "ARTWORK", "GoldStacksFontNormal")
+  local lowerNote = content:CreateFontString(nil, "ARTWORK", "GoldStacksFontHighlightSmall")
 
   -- Below the list, and only there while there is something to delete. Its room is always there.
   local clearButton = ns.createButton(window, { "Clear History" })
 
   -- Never shows anything. The amounts are measured with it, because at that time there may be no row yet.
-  local ruler = content:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNumber")
+  local ruler = content:CreateFontString(nil, "ARTWORK", "GoldStacksFontNumber")
 
   -- Measuring
 
@@ -773,7 +773,7 @@ function ns.createHistory(kind)
 
   -- The owner is the window: an owner has one callback per event, and the other windows have their own. The owner comes
   -- as the first argument, which update must not take for keepsPlace.
-  EventRegistry:RegisterCallback("GoblinHubGold.TextSize", function() update() end, window)
+  EventRegistry:RegisterCallback("GoldStacks.TextSize", function() update() end, window)
 
   return { window = window, update = update, toggle = toggle, showSaved = showSaved, markOpen = markOpen }
 end

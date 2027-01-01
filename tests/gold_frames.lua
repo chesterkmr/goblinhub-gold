@@ -1,16 +1,7 @@
--- What more the tests of the gold tracker need, added to the stand-ins of own_frames.lua and session_frames.lua: the
--- words for a length of time, the client's texts about loot, and that this addon has a second command.
+-- What more the tests of the gold tracker need, added to the stand-ins of own_frames.lua and session_frames.lua.
 -- Not a test of its own.
 
 local standIns = ...
-
--- The globals that the addon may set, as in own_frames.lua, which knows only the first command.
-local newWritable = standIns.newWritable
-function standIns.newWritable(toc)
-  local writable = newWritable(toc)
-  writable.SLASH_GOBLINHUBGOLD2 = true
-  return writable
-end
 
 -- Everything of the game that only the gold tracker needs, for the globals of a test: the words for a length of time,
 -- and two of the list of loot, for an item that no vendor buys and for one that is still loading.

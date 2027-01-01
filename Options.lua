@@ -24,11 +24,11 @@ local function addSample(page)
   end)
 end
 
-local page = ns.createPage(ns.addon.title, "GOBLINHUBGOLD_DEFAULTS",
+local page = ns.createPage(ns.addon.title, "GOLDSTACKS_DEFAULTS",
   "Auction prices are reset for this character only. Window positions, the place of the minimap button, sessions, the "
     .. "history and loot lists are kept.",
   function()
-    GoblinHubGoldDB.textSize = nil
+    GoldStacksDB.textSize = nil
     ns.applyTextSize()
     ns.switchMinimapButton(true) -- its place stays
     ns.switchTrackerTSM(false)

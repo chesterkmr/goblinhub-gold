@@ -117,7 +117,7 @@ spacing.FONT_HEIGHTS = {
   NumberFontNormalLarge = 16, GameFontNormal = 12, GameFontHighlight = 12, GameFontHighlightOutline = 12,
   GameFontHighlightSmall = 10, GameFontDisable = 12, NumberFontNormalRight = 14,
 }
-local IS_SUM = { NumberFontNormalLarge = true, GoblinHubGoldFontNumber = true }
+local IS_SUM = { NumberFontNormalLarge = true, GoldStacksFontNumber = true }
 
 -- The words of the client from its dump, GlobalStrings/<language>.lua. zones: names that are as long as the longest of
 -- the game: an open zone, a dungeon, and one behind which the sign of a dungeon stands. items: made up, a short name
@@ -387,12 +387,12 @@ function spacing.describeHistory(game, window)
     end
   end
   parts.add(spacing.findAll(game, function(object)
-    return object.font == "GoblinHubGoldFontNormal" and object.parent == content and not rawget(object, "front")
+    return object.font == "GoldStacksFontNormal" and object.parent == content and not rawget(object, "front")
   end)[1], "note", "the first line beside the only session", nil, { isCentered = true })
   -- The one in the place of the rows comes first, then the one on top.
   for index, name in ipairs({ "what is left out", "the second line beside the only session" }) do
     local text = spacing.findAll(game, function(object)
-      return object.font == "GoblinHubGoldFontHighlightSmall" and object.parent == content
+      return object.font == "GoldStacksFontHighlightSmall" and object.parent == content
     end)[index]
     parts.add(text, "note", name, nil, { isCentered = true })
   end

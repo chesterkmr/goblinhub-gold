@@ -8,7 +8,7 @@ local standIns = dofile("tests/own_frames.lua")
 standIns.add("session_frames", "tsm_frames", "gold_frames")
 
 local ns = {}
-for _, file in ipairs({ "Shared/Sessions.lua", "GoldSession.lua" }) do assert(loadfile(file))("GoblinHubGold", ns) end
+for _, file in ipairs({ "Shared/Sessions.lua", "GoldSession.lua" }) do assert(loadfile(file))("GoldStacks", ns) end
 
 local MINUTE, HOUR = 60, 3600
 local SILVER, GOLD = 100, 10000

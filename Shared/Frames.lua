@@ -97,11 +97,11 @@ function ns.createRow(window, name, columns)
   row.border = row:CreateTexture(nil, "OVERLAY")
   row.border:SetTexture("Interface\\Common\\WhiteIconFrame")
   row.border:SetAllPoints(row.icon)
-  row.name = row:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNormal")
+  row.name = row:CreateFontString(nil, "ARTWORK", "GoldStacksFontNormal")
   row.name:SetPoint("LEFT", row.icon, "RIGHT", GAP_BEFORE_NAME, 0)
   row.name:SetText(name)
   for _, column in ipairs(row.columns) do
-    row[column] = row:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNumber")
+    row[column] = row:CreateFontString(nil, "ARTWORK", "GoldStacksFontNumber")
   end
   return row
 end

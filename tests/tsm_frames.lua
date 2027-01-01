@@ -119,14 +119,14 @@ end
 
 -- The addon right after a login, with TSM.lua and other files that need no window. TradeSkillMaster is not installed
 -- until the test changes game.tsm, which is what newTSMGlobals returns.
--- files: in the order of the TOC. saved: GoblinHubGoldDB, an empty one if left out
+-- files: in the order of the TOC. saved: GoldStacksDB, an empty one if left out
 -- Returns { ns, tsm, globals, saved, nextFrame }.
 function standIns.newTSMGame(files, saved)
   local globals, tsm = standIns.newTSMGlobals()
   local ns = {}
   local game = { ns = ns, tsm = tsm, globals = globals, saved = saved or {} }
   globals.ipairs, globals.pairs, globals.next, globals.table = ipairs, pairs, next, table
-  globals.GoblinHubGoldDB = game.saved
+  globals.GoldStacksDB = game.saved
   globals.CreateFrame = function() return { SetScript = function() end } end -- for the events of the bags
   -- It tells the kind of a hidden value too, as the client uses it: Blizzard_SharedXML/Dump.lua:308-312
   function globals.type(value) return rawequal(value, HIDDEN_GUID) and "string" or type(value) end
@@ -160,7 +160,7 @@ function standIns.newTSMGame(files, saved)
     drawn = 0
     return result
   end
-  for _, file in ipairs(files) do setfenv(assert(loadfile(file)), environment)("GoblinHubGold", ns) end
+  for _, file in ipairs(files) do setfenv(assert(loadfile(file)), environment)("GoldStacks", ns) end
   assert(tsm.takeCounts() == "", "asked while the files load")
   return game
 end

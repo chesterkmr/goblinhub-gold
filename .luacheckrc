@@ -3,13 +3,12 @@ std = "lua51"
 -- When luacheck reports an undefined WoW global, check that it exists on Forever, then add it.
 -- Names the addon only reads go in a read_globals list; names it sets, or sets fields on, go here.
 globals = {
-  "GoblinHubGoldCharacterDB",
-  "GoblinHubGoldDB",
-  "GoblinHubGoldMinimapClick",
-  "GoblinHubGoldMinimapEnter",
-  "GoblinHubGoldMinimapLeave",
-  "SLASH_GOBLINHUBGOLD1",
-  "SLASH_GOBLINHUBGOLD2",
+  "GoldStacksCharacterDB",
+  "GoldStacksDB",
+  "GoldStacksMinimapClick",
+  "GoldStacksMinimapEnter",
+  "GoldStacksMinimapLeave",
+  "SLASH_GOLDSTACKS1",
   "SlashCmdList",
   "StaticPopupDialogs",
 }

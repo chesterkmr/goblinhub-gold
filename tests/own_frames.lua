@@ -102,7 +102,7 @@ function standIns.checkText(text)
   end
 end
 
--- What GoblinHubGold.toc tells the game. Returns { files, account, character, entry }: the Lua files in their
+-- What GoldStacks.toc tells the game. Returns { files, account, character, entry }: the Lua files in their
 -- order, such as "Shared/Core.lua", [name] = true for each table saved for the whole account and for each character,
 -- and in the fields click, enter and leave the names of the functions for the entry at the minimap.
 function standIns.readToc()
@@ -111,7 +111,7 @@ function standIns.readToc()
     AddonCompartmentFunc = "click", AddonCompartmentFuncOnEnter = "enter", AddonCompartmentFuncOnLeave = "leave",
   }
   local saved = { SavedVariables = toc.account, SavedVariablesPerCharacter = toc.character }
-  for line in io.lines("GoblinHubGold.toc") do
+  for line in io.lines("GoldStacks.toc") do
     local field, names = line:match("^## (%a+): (.*)")
     if saved[field] then
       for name in names:gmatch("[%w_]+") do saved[field][name] = true end
@@ -140,7 +140,7 @@ end
 
 -- The global names that the addon may set while its files load, for strict. toc: from readToc.
 function standIns.newWritable(toc)
-  local writable = { SLASH_GOBLINHUBGOLD1 = true }
+  local writable = { SLASH_GOLDSTACKS1 = true }
   for _, name in pairs(toc.entry) do writable[name] = true end
   for _, binding in ipairs(standIns.readBindings()) do
     writable[binding.category], writable["BINDING_NAME_" .. binding.name] = true, true
@@ -159,7 +159,7 @@ function standIns.loadFiles(game, toc, environment, ns, replaced)
     if file == replaced then
       for name, func in pairs(ns) do own[name] = func end
     end
-    setfenv(assert(loadfile(file)), environment)("GoblinHubGold", ns)
+    setfenv(assert(loadfile(file)), environment)("GoldStacks", ns)
     for name, func in pairs(own) do ns[name] = func end
   end
   game.isLoading = false
@@ -287,7 +287,7 @@ function standIns.newFrames(named)
     frame.frameType, frame.template = frameType, template
     if (frameType or ""):find("Button$") then frame:EnableMouse() end -- as every button has it from the start
     if name then
-      assert(name:find("^GoblinHubGold"), "a frame without the name of the addon in front: " .. name)
+      assert(name:find("^GoldStacks"), "a frame without the name of the addon in front: " .. name)
       named[name] = frame
     end
     if template then
@@ -989,7 +989,7 @@ end
 -- Blizzard_StaticPopup/StaticPopup.lua:309, 450, 695, 846
 function standIns.newQuestions()
   -- Only names that begin with that of the addon are its own.
-  local known = setmetatable({}, { __index = function(_, name) return name:find("^GOBLINHUBGOLD_") ~= nil end })
+  local known = setmetatable({}, { __index = function(_, name) return name:find("^GOLDSTACKS_") ~= nil end })
   local questions = standIns.strict("StaticPopupDialogs", {}, known)
 
   local function newBox()

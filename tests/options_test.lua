@@ -1,5 +1,5 @@
 -- Run from the repo root: luajit tests/options_test.lua
--- Loads the files of GoblinHubGold.toc with stand-ins for the bags and the game's functions, opens the page of the
+-- Loads the files of GoldStacks.toc with stand-ins for the bags and the game's functions, opens the page of the
 -- addon in the game's options, clicks and points at what is on it, answers its questions, and looks at what it shows
 -- and saves and at what becomes of the windows. Also at the ways to the page, and in all windows and on the page at
 -- whether each place with a price from TradeSkillMaster says where that comes from. And at the tooltips of these
@@ -20,7 +20,7 @@ local FONT_HEIGHTS = {
   GameFontHighlightSmall = 10, GameFontDisable = 12, NumberFontNormalRight = 14,
 }
 
-local WINDOWS = { "GoblinHubGoldTracker", "GoblinHubGoldHistory", "GoblinHubGoldLoot" }
+local WINDOWS = { "GoldStacksTracker", "GoldStacksHistory", "GoldStacksLoot" }
 local TSM = "Auction prices" -- the label of its switch
 -- Where its prices come from: beside the switch while it can be used, and at the end of its explanation
 local CREDIT = "Pricing data from TradeSkillMaster (tradeskillmaster.com)"
@@ -199,23 +199,23 @@ local function newGame(saved, arrival, texts, state)
       if frame.events[event] then frame.scripts.OnEvent(frame, event, ...) end
     end
   end
-  writable.GoblinHubGoldDB, writable.GoblinHubGoldCharacterDB = true, true
-  globals.GoblinHubGoldDB = copy(saved and saved.account)
-  globals.GoblinHubGoldCharacterDB = copy(saved and saved.character)
-  game.fire("ADDON_LOADED", "GoblinHubGold")
+  writable.GoldStacksDB, writable.GoldStacksCharacterDB = true, true
+  globals.GoldStacksDB = copy(saved and saved.account)
+  globals.GoldStacksCharacterDB = copy(saved and saved.character)
+  game.fire("ADDON_LOADED", "GoldStacks")
   game.fire("PLAYER_ENTERING_WORLD", arrival ~= "reload", arrival == "reload")
 
   -- Logout or reload. Returns what the game has saved.
   function game.leave()
     game.fire("PLAYER_LOGOUT")
     return {
-      account = toc.account.GoblinHubGoldDB and copy(globals.GoblinHubGoldDB),
-      character = toc.character.GoblinHubGoldCharacterDB and copy(globals.GoblinHubGoldCharacterDB),
+      account = toc.account.GoldStacksDB and copy(globals.GoldStacksDB),
+      character = toc.character.GoldStacksCharacterDB and copy(globals.GoldStacksCharacterDB),
     }
   end
   -- The tables themselves
-  function game.account() return globals.GoblinHubGoldDB end
-  function game.character() return globals.GoblinHubGoldCharacterDB end
+  function game.account() return globals.GoldStacksDB end
+  function game.character() return globals.GoldStacksCharacterDB end
 
   -- The game around the page
 
@@ -234,7 +234,7 @@ local function newGame(saved, arrival, texts, state)
     local function hears(event) return callbacks[event] ~= nil and callbacks[event][page] ~= nil end
     local isListening = hears("ColorManager.OnColorDataUpdated")
     expectEqual("the page listens to all or to none", hears("colorblindMode"), isListening)
-    expectEqual("the page listens to our Text Size", hears("GoblinHubGold.TextSize"), isListening)
+    expectEqual("the page listens to our Text Size", hears("GoldStacks.TextSize"), isListening)
     return isListening
   end
   function game.setColorblind(isColorblind)
@@ -252,12 +252,12 @@ local function newGame(saved, arrival, texts, state)
   end
   function Own:IsMouseOver() return self == pointed end
   game.pointer = standIns.newPointer(created, edgesOf, game.pointAt) -- by its place, where nothing overlaps
-  function game.type(text) slashCommands.GOBLINHUBGOLD(text) end
+  function game.type(text) slashCommands.GOLDSTACKS(text) end
   -- Every command of the addon, as the client looks for them: it counts from 1 on and stops where one is missing.
   function game.readCommands()
     local commands = {}
-    while globals["SLASH_GOBLINHUBGOLD" .. #commands + 1] do
-      table.insert(commands, globals["SLASH_GOBLINHUBGOLD" .. #commands + 1])
+    while globals["SLASH_GOLDSTACKS" .. #commands + 1] do
+      table.insert(commands, globals["SLASH_GOLDSTACKS" .. #commands + 1])
     end
     return table.concat(commands, ", ")
   end
@@ -274,7 +274,7 @@ local function newGame(saved, arrival, texts, state)
   function game.press(word) -- a button of the tracker
     for _, object in ipairs(created) do
       if object.template == "UIPanelButtonTemplate" and object.text == word
-        and object.parent == game.GoblinHubGoldTracker.body then
+        and object.parent == game.GoldStacksTracker.body then
         return clickButton(object, word)
       end
     end
@@ -301,7 +301,7 @@ local function newGame(saved, arrival, texts, state)
     window.points = { TOPLEFT = { relativeTo = uiParent, relativePoint = "BOTTOMLEFT", x = left, y = top } }
     window.scripts.OnDragStop(window)
   end
-  function game.clickEntry(mouseButton) environment[toc.entry.click]("GoblinHubGold", mouseButton) end -- at the minimap
+  function game.clickEntry(mouseButton) environment[toc.entry.click]("GoldStacks", mouseButton) end -- at the minimap
 
   -- As the game does it: first its boxes, all at once, then every window in the list for Escape and the options.
   function game.escape()
@@ -317,7 +317,7 @@ local function newGame(saved, arrival, texts, state)
   function game.openWindows()
     local names = {}
     for _, name in ipairs(WINDOWS) do
-      if game[name]:IsVisible() then table.insert(names, (name:gsub("^GoblinHubGold", ""))) end
+      if game[name]:IsVisible() then table.insert(names, (name:gsub("^GoldStacks", ""))) end
     end
     return table.concat(names, " ")
   end
@@ -327,19 +327,19 @@ local function newGame(saved, arrival, texts, state)
     for _, name in ipairs(WINDOWS) do
       local window = game[name]
       if window:IsVisible() then
-        table.insert(places, ("%s %g %g"):format(name:gsub("^GoblinHubGold", ""), window:GetLeft(), window:GetTop()))
+        table.insert(places, ("%s %g %g"):format(name:gsub("^GoldStacks", ""), window:GetLeft(), window:GetTop()))
       end
     end
     return table.concat(places, ", ")
   end
   -- Gold per hour in the tracker, and behind a slash the second value if it is there
   function game.readTracker()
-    local window = game.GoblinHubGoldTracker
+    local window = game.GoldStacksTracker
     return window.number.text .. (window.secondLine:IsVisible() and " / " .. window.secondLine.sum.text or "")
   end
   -- The sums on top of the list of loot, then both values of its first line
   function game.readLoot()
-    local window = game.GoblinHubGoldLoot
+    local window = game.GoldStacksLoot
     assert(window:IsVisible(), "the list of loot is closed")
     local line = window.list.getRows()[1]
     local second = window.secondLine:IsVisible()
@@ -349,8 +349,8 @@ local function newGame(saved, arrival, texts, state)
   end
   -- How high the title of the tracker and a text in one of our fonts are
   function game.textHeights()
-    local text = uiParent:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNormal")
-    return ("%g %g"):format((getLineHeight(game.GoblinHubGoldTracker.title)), (getLineHeight(text)))
+    local text = uiParent:CreateFontString(nil, "ARTWORK", "GoldStacksFontNormal")
+    return ("%g %g"):format((getLineHeight(game.GoldStacksTracker.title)), (getLineHeight(text)))
   end
   game.tooltip, game.updateTooltip = tooltip.read, tooltip.update
   -- How large the client makes it from now on, and what of that it hides from addons, see newTooltip
@@ -430,12 +430,12 @@ local function newGame(saved, arrival, texts, state)
   function game.readMinimap()
     local box = game.box("Minimap button")
     assert(not box.isDisabled and game.note("Minimap button") == "", "the switch for the button is gray or has a note")
-    expectEqual("the switch and the button", box.isChecked, game.GoblinHubGoldMinimapButton:IsShown())
+    expectEqual("the switch and the button", box.isChecked, game.GoldStacksMinimapButton:IsShown())
     return box.isChecked and "on" or "off"
   end
   -- Where the button stands on the rim, in degrees, 0 is right and 90 up
   function game.minimapAngle()
-    local point = game.GoblinHubGoldMinimapButton.points.CENTER
+    local point = game.GoldStacksMinimapButton.points.CENTER
     return ("%.1f"):format(math.deg(math.atan2(point.y, point.x)) % 360)
   end
 
@@ -455,7 +455,7 @@ local function newGame(saved, arrival, texts, state)
     local places, lowest = {}, 0
     for index, object in ipairs(created) do
       if isIn(object.parent, page) and (object.points or object.covers)
-        and not (object.font or ""):find("^GoblinHubGoldFont") then
+        and not (object.font or ""):find("^GoldStacksFont") then
         table.insert(places, index .. ": " .. game.measure(object))
         lowest = math.max(lowest, page:GetTop() - select(4, edgesOf(object)))
       end
@@ -729,7 +729,7 @@ for _, name in ipairs({ "the label", "the button" }) do
       "Window positions (white)\n" .. MOVES .. " (gold)")
     game.pointAt(nil)
     game.pressPage("Reset Position")
-    game.boxes.GOBLINHUBGOLD_RESET_POSITION.press("Reset")
+    game.boxes.GOLDSTACKS_RESET_POSITION.press("Reset")
     expectEqual("the button after the reset", button.isDisabled, true)
     game.pointAt(part)
     expectEqual("tooltip after the reset, by " .. at, game.options.readTooltip(),
@@ -763,7 +763,7 @@ do
   expectEqual("icon of the sample", row.icon.file, "Interface\\Icons\\Inv_misc_bag_08")
   expectEqual("place of the icon", game.measure(row.icon), "264 111.5 24 24")
   expectEqual("fonts of the sample", row.name.font .. " " .. row.amount.font,
-    "GoblinHubGoldFontNormal GoblinHubGoldFontNumber")
+    "GoldStacksFontNormal GoldStacksFontNumber")
   for index, size in ipairs({ 1, 0.8571, 1, 1.1429, 1.4286, 1.7143, 2 }) do
     game.list("Text Size").choose(SIZES[index])
     expectEqual("the sample at " .. SIZES[index], game.sample(),
@@ -1050,7 +1050,7 @@ for _, isPageOpen in ipairs({ true, false }) do
     expectEqual(name .. ", sounds of the clicks", game.takeSounds(), "")
     expectEqual(name .. ", the vendor amounts", game.character().session.items, 250)
     expectEqual(name .. ", the lines", #game.character().session.lines, 5)
-    expectEqual(name .. ", the second value stays", game.GoblinHubGoldTracker.secondLine:IsVisible(), isTrackerOpen)
+    expectEqual(name .. ", the second value stays", game.GoldStacksTracker.secondLine:IsVisible(), isTrackerOpen)
     expectEqual(name .. ", what is saved", game.character().trackerTSM, true)
   end
 end
@@ -1142,26 +1142,26 @@ end
 --   go: does what brings the place into sight. Returns what the player points at, or nil without a second price
 local PLACES = {
   { name = "the line of the gold tracker", says = "Auction\n" .. PRICE_OF_LOOT .. IN_TOOLTIP,
-    go = function(game) return findAuctions(game, game.GoblinHubGoldTracker.secondLine)[1] end },
+    go = function(game) return findAuctions(game, game.GoldStacksTracker.secondLine)[1] end },
   { name = "the row of the gold tracker", says = "Auction\n" .. PRICE_OF_LOOT .. IN_TOOLTIP,
-    go = function(game) return findAuctions(game, game.GoblinHubGoldTracker.body)[1] end },
+    go = function(game) return findAuctions(game, game.GoldStacksTracker.body)[1] end },
   { name = "the line of the list of loot", says = "Auction\n" .. PRICE_OF_LOOT .. IN_TOOLTIP,
     go = function(game)
-      return findAuctions(game, openWindow(game.GoblinHubGoldLoot, game.clickList).secondLine)[1]
+      return findAuctions(game, openWindow(game.GoldStacksLoot, game.clickList).secondLine)[1]
     end },
   { name = "the heading of the list of loot", says = "Auction\n" .. PRICE_OF_LOOT .. IN_TOOLTIP,
     go = function(game)
-      for _, text in ipairs(findAuctions(game, game.GoblinHubGoldLoot)) do
-        if text.parent ~= game.GoblinHubGoldLoot.secondLine then return text end
+      for _, text in ipairs(findAuctions(game, game.GoldStacksLoot)) do
+        if text.parent ~= game.GoldStacksLoot.secondLine then return text end
       end
     end },
   { name = "a session of the gold history", says = PRICE_IN_SHORT .. IN_TOOLTIP .. "\n\n<Click to show loot> (green)",
     go = function(game)
-      return openWindow(game.GoblinHubGoldHistory, function() game.press("History") end).list.getRows()[1]
+      return openWindow(game.GoldStacksHistory, function() game.press("History") end).list.getRows()[1]
     end },
   { name = "the small gold tracker", says = PRICE_IN_SHORT .. IN_TOOLTIP,
     go = function(game)
-      local tracker = game.GoblinHubGoldTracker
+      local tracker = game.GoldStacksTracker
       standIns.clickArrow(tracker, "Minimize")
       return tracker.number:IsVisible() and tracker.number or tracker.words.first
     end },
@@ -1176,7 +1176,7 @@ end
 -- the mouse
 local function readEverything(game)
   local texts = {}
-  for _, name in ipairs({ "GoblinHubGoldMinimapButton", unpack(WINDOWS) }) do
+  for _, name in ipairs({ "GoldStacksMinimapButton", unpack(WINDOWS) }) do
     for index = 1, #game.created do
       local object = game.created[index]
       if object:IsVisible() and isIn(object, game[name]) then
@@ -1230,7 +1230,7 @@ do
           expectSilence(name, readAt(game, object))
         end
       end
-      standIns.clickArrow(game.GoblinHubGoldTracker, "Maximize")
+      standIns.clickArrow(game.GoldStacksTracker, "Maximize")
       -- Whatever else says "Auction" in one of the windows, for example in a later version, has the credit too.
       local count = 0
       for _, window in ipairs(WINDOWS) do
@@ -1250,7 +1250,7 @@ do
     end
     expectCredits(PLACES, "", 4)
     game.press("Reset")
-    expectEqual("what Reset has saved, TSM: " .. state, standIns.readWords(game.GoblinHubGoldTracker):match("^[^/]+"),
+    expectEqual("what Reset has saved, TSM: " .. state, standIns.readWords(game.GoldStacksTracker):match("^[^/]+"),
       "Session saved ")
     expectCredits(PLACES_AFTER_RESET, " after Reset", 3) -- there is no line below the words
 
@@ -1274,26 +1274,26 @@ end
 -- if left out. window: the one that a drag moves which begins there. find: returns what the player points at.
 local BELOW, ABOVE, BESIDE = "TOPLEFT at BOTTOMLEFT 4 -4 ", "BOTTOMLEFT at TOPLEFT 4 6 ", "TOPLEFT at TOPRIGHT 4 0 "
 local IN_LARGE = {
-  { name = "the line of the gold tracker", window = "GoblinHubGoldTracker",
-    find = function(game) return findAuctions(game, game.GoblinHubGoldTracker.secondLine)[1] end },
-  { name = "the row of the gold tracker", window = "GoblinHubGoldTracker",
-    find = function(game) return findAuctions(game, game.GoblinHubGoldTracker.body)[1] end },
-  { name = "the list button", window = "GoblinHubGoldTracker", find = function(game) return game.listButton() end },
-  { name = "the line of the list of loot", window = "GoblinHubGoldLoot", hangs = BESIDE,
-    find = function(game) return findAuctions(game, game.GoblinHubGoldLoot.secondLine)[1] end },
-  { name = "the heading of the list of loot", window = "GoblinHubGoldLoot", hangs = BESIDE,
+  { name = "the line of the gold tracker", window = "GoldStacksTracker",
+    find = function(game) return findAuctions(game, game.GoldStacksTracker.secondLine)[1] end },
+  { name = "the row of the gold tracker", window = "GoldStacksTracker",
+    find = function(game) return findAuctions(game, game.GoldStacksTracker.body)[1] end },
+  { name = "the list button", window = "GoldStacksTracker", find = function(game) return game.listButton() end },
+  { name = "the line of the list of loot", window = "GoldStacksLoot", hangs = BESIDE,
+    find = function(game) return findAuctions(game, game.GoldStacksLoot.secondLine)[1] end },
+  { name = "the heading of the list of loot", window = "GoldStacksLoot", hangs = BESIDE,
     find = function(game)
-      local texts = findAuctions(game, game.GoblinHubGoldLoot)
-      return texts[1].parent == game.GoblinHubGoldLoot.secondLine and texts[2] or texts[1]
+      local texts = findAuctions(game, game.GoldStacksLoot)
+      return texts[1].parent == game.GoldStacksLoot.secondLine and texts[2] or texts[1]
     end },
 }
 local IN_SMALL = {
-  { name = "the small gold tracker", window = "GoblinHubGoldTracker",
-    find = function(game) return game.GoblinHubGoldTracker.number end },
-  { name = "the play button of the gold tracker", window = "GoblinHubGoldTracker",
-    find = function(game) return game.GoblinHubGoldTracker.playButton end },
-  { name = "Reset in the small gold tracker", window = "GoblinHubGoldTracker",
-    find = function(game) return game.GoblinHubGoldTracker.smallResetButton end },
+  { name = "the small gold tracker", window = "GoldStacksTracker",
+    find = function(game) return game.GoldStacksTracker.number end },
+  { name = "the play button of the gold tracker", window = "GoldStacksTracker",
+    find = function(game) return game.GoldStacksTracker.playButton end },
+  { name = "Reset in the small gold tracker", window = "GoldStacksTracker",
+    find = function(game) return game.GoldStacksTracker.smallResetButton end },
 }
 
 -- Opens the tracker with a session and the list of loot, neither over the other. top: the upper edge of the tracker
@@ -1303,8 +1303,8 @@ local function openHanging(top)
   } })
   game.options.close()
   game.clickList()
-  game.drag(game.GoblinHubGoldTracker, 16, top)
-  game.drag(game.GoblinHubGoldLoot, 562, 760)
+  game.drag(game.GoldStacksTracker, 16, top)
+  game.drag(game.GoldStacksLoot, 562, 760)
   return game
 end
 -- Begins a drag of this window. Returns what ends it.
@@ -1345,7 +1345,7 @@ for _, hides in ipairs({ "width", "height", "both" }) do
       game.pointer.leave()
     end
     for _, place in ipairs(IN_LARGE) do expectAtFirst(place) end
-    standIns.clickArrow(game.GoblinHubGoldTracker, "Minimize")
+    standIns.clickArrow(game.GoldStacksTracker, "Minimize")
     for _, place in ipairs(IN_SMALL) do expectAtFirst(place) end
   end
 end
@@ -1355,16 +1355,16 @@ do -- When the client fails at the place, a drag still ends the tooltip.
   game.sizeTooltip({}, {}) -- nothing that a sum takes
   assert(not pcall(readAt, game, IN_LARGE[1].find(game)), "there was no error")
   assert(game.tooltip() ~= "", "there is no tooltip")
-  pickUp(game, "GoblinHubGoldTracker")
+  pickUp(game, "GoldStacksTracker")
   expectEqual("a drag after an error", game.tooltip(), "")
 end
 
 -- In the middle of a drag the mouse goes on without the window, as at the edge of the screen, and crosses what has a
 -- tooltip. None comes before the next pointing after the drag. dragged: the window that the player drags
 for _, isSmall in ipairs({ false, true }) do
-  for _, dragged in ipairs({ "GoblinHubGoldTracker", "GoblinHubGoldLoot" }) do
+  for _, dragged in ipairs({ "GoldStacksTracker", "GoldStacksLoot" }) do
     local game = openHanging(760)
-    if isSmall then standIns.clickArrow(game.GoblinHubGoldTracker, "Minimize") end
+    if isSmall then standIns.clickArrow(game.GoldStacksTracker, "Minimize") end
     local places = isSmall and IN_SMALL or IN_LARGE
     for _, place in ipairs(places) do
       local name = ("%s while %s is dragged"):format(place.name, dragged)
@@ -1383,7 +1383,7 @@ for _, isSmall in ipairs({ false, true }) do
     -- A window that is closed in the middle of its drag ends it.
     pickUp(game, dragged)
     game[dragged]:Hide()
-    if dragged == "GoblinHubGoldTracker" then game[dragged]:Show() end
+    if dragged == "GoldStacksTracker" then game[dragged]:Show() end
     assert(readAt(game, places[1].find(game)) ~= "", "no tooltip after a window was closed in the middle of a drag")
   end
 end
@@ -1417,7 +1417,7 @@ do -- "Off and on", with the box and with its label
   local account = game.leave().account
   for _, arrival in ipairs({ "login", "reload" }) do
     local other = newGame({ account = account }, arrival)
-    expectEqual("the button of another character after a " .. arrival, other.GoblinHubGoldMinimapButton:IsVisible(),
+    expectEqual("the button of another character after a " .. arrival, other.GoldStacksMinimapButton:IsVisible(),
       false)
     other.options.show()
     expectEqual("the switch of another character after a " .. arrival, other.readMinimap(), "off")
@@ -1436,7 +1436,7 @@ do -- in a fight, and without a window that was moved
   game.box("Minimap button"):Click()
   expectEqual("switched off in a fight", game.readMinimap(), "off")
   game.box("Minimap button"):Click()
-  local button = game.GoblinHubGoldMinimapButton
+  local button = game.GoldStacksMinimapButton
   button.scripts.OnMouseDown(button, "LeftButton")
   button.scripts.OnDragStart(button, "LeftButton")
   game.dragMinimapButton(200)
@@ -1454,8 +1454,8 @@ local DEFAULTS_TEXT = "Reset the settings on this page?\n\nAuction prices are re
   .. "positions, the place of the minimap button, sessions, the history and loot lists are kept."
 -- By the word on the button that asks
 local QUESTIONS = {
-  ["Reset Position"] = { "GOBLINHUBGOLD_RESET_POSITION", RESET_TEXT },
-  Defaults = { "GOBLINHUBGOLD_DEFAULTS", DEFAULTS_TEXT },
+  ["Reset Position"] = { "GOLDSTACKS_RESET_POSITION", RESET_TEXT },
+  Defaults = { "GOLDSTACKS_DEFAULTS", DEFAULTS_TEXT },
 }
 
 -- A player who has changed everything: the Text Size, the auction prices, the place of the tracker, and the button at
@@ -1472,7 +1472,7 @@ local function openChanged(isOpen)
     },
     character = { session = newSession(), window = { isOpen = true, isSmall = true }, trackerTSM = true },
   }, "login", nil, "works")
-  game.drag(game.GoblinHubGoldTracker, 700, 600)
+  game.drag(game.GoldStacksTracker, 700, 600)
   if not isOpen then game.type("") end
   game.options.show()
   game.pointAt(game.half("Window positions"))
@@ -1548,7 +1548,7 @@ end
 for name, act in pairs({
   Confirmed = function(game)
     game.pressPage("Defaults")
-    expectEqual("answer of the box", game.boxes.GOBLINHUBGOLD_DEFAULTS.press("Reset"), nil)
+    expectEqual("answer of the box", game.boxes.GOLDSTACKS_DEFAULTS.press("Reset"), nil)
     expectEqual("the question after Reset", readQuestions(game), "")
   end,
   ["All Settings"] = function(game) game.options.resetAll() end,
@@ -1578,13 +1578,13 @@ for name, act in pairs({
     local contents = copy(kept)
 
     act(game)
-    expectEqual("questions, " .. at, game.boxes.GOBLINHUBGOLD_DEFAULTS.count, name == "Confirmed" and 1 or 0)
+    expectEqual("questions, " .. at, game.boxes.GOLDSTACKS_DEFAULTS.count, name == "Confirmed" and 1 or 0)
     expectEqual("sounds, " .. at, game.takeSounds(), "")
     expectEqual("textSize after " .. at, account.textSize, nil)
     expectEqual("minimapButton after " .. at, account.minimapButton, nil)
     expectEqual("trackerTSM after " .. at, character.trackerTSM, nil)
     expectEqual("minimapAngle after " .. at, account.minimapAngle, 33)
-    expectEqual("the button at the minimap after " .. at, game.GoblinHubGoldMinimapButton:IsVisible(), true)
+    expectEqual("the button at the minimap after " .. at, game.GoldStacksMinimapButton:IsVisible(), true)
     expectEqual("its place after " .. at, game.minimapAngle(), "33.0")
     local left = listKept()
     for field, value in pairs(kept) do
@@ -1608,7 +1608,7 @@ end
 for name, act in pairs({
   Defaults = function(game)
     game.pressPage("Defaults")
-    game.boxes.GOBLINHUBGOLD_DEFAULTS.press("Reset")
+    game.boxes.GOLDSTACKS_DEFAULTS.press("Reset")
   end,
   ["All Settings"] = function(game) game.options.resetAll() end,
 }) do
@@ -1619,7 +1619,7 @@ for name, act in pairs({
   } } })
   game.clickList()
   game.press("History")
-  local function readSaved() return readAt(game, game.GoblinHubGoldHistory.list.getRows()[1]) end
+  local function readSaved() return readAt(game, game.GoldStacksHistory.list.getRows()[1]) end
   expectEqual("the tracker before " .. name, game.readTracker(), WITH_TSM)
   expectEqual("the list before " .. name, game.readLoot(), "1g 60s / 2g 50s, 1g 60s / 1g 60s")
   assert(readSaved():find("Auction Value per Hour: 50g 90s", 1, true), "no second value in the history before " .. name)
@@ -1633,8 +1633,8 @@ for name, act in pairs({
   expectSilence("a saved session " .. at, readSaved())
   game.pointer.leave()
   expectSilence("one of the windows " .. at, readEverything(game))
-  expectEqual("the height of the tracker " .. at, game.GoblinHubGoldTracker:GetHeight(),
-    openWithTracker("off").GoblinHubGoldTracker:GetHeight())
+  expectEqual("the height of the tracker " .. at, game.GoldStacksTracker:GetHeight(),
+    openWithTracker("off").GoldStacksTracker:GetHeight())
   expectEqual("sounds " .. at, game.takeSounds(), "")
 
   for state in pairs(TSM_GONE) do
@@ -1702,7 +1702,7 @@ do -- Reset Position, confirmed, with all windows dragged and open. The button a
   assert(game.places() ~= first, "the windows have not moved")
   game.list("Text Size").choose("Medium")
   game.pressPage("Reset Position")
-  game.boxes.GOBLINHUBGOLD_RESET_POSITION.press("Reset")
+  game.boxes.GOLDSTACKS_RESET_POSITION.press("Reset")
   expectEqual("the question after its Reset", readQuestions(game), "")
   expectEqual("the places after the reset", game.places(), first)
   expectEqual("the page after the reset", game.read(), "< Medium >, gray")
@@ -1712,7 +1712,7 @@ end
 
 -- The ways to the page
 
-expectEqual("the commands", newGame().readCommands(), "/goldstacks, /goblingold")
+expectEqual("the commands", newGame().readCommands(), "/goldstacks")
 
 for name, go in pairs({
   ["By command"] = function(game) game.type("options") end,
@@ -1769,18 +1769,18 @@ do
   game.list("Text Size").step(1)
   expectEqual("choices in a fight", game.read(), "< Small >, gray")
   game.pressPage("Defaults")
-  game.boxes.GOBLINHUBGOLD_DEFAULTS.press("Reset")
+  game.boxes.GOLDSTACKS_DEFAULTS.press("Reset")
   expectEqual("Defaults in a fight", game.read(), AT_FIRST)
-  game.drag(game.GoblinHubGoldTracker, 700, 600)
+  game.drag(game.GoldStacksTracker, 700, 600)
   game.pointAt(game.half("Window positions"))
   game.pressPage("Reset Position")
-  game.boxes.GOBLINHUBGOLD_RESET_POSITION.press("Reset")
+  game.boxes.GOLDSTACKS_RESET_POSITION.press("Reset")
   expectEqual("Reset Position in a fight", game.places(), first)
 
   game.options.isInFight = false
   for name, question in pairs(QUESTIONS) do
     for _, answer in ipairs({ "Cancel", "Reset" }) do
-      game.drag(game.GoblinHubGoldTracker, 700, 600)
+      game.drag(game.GoldStacksTracker, 700, 600)
       game.pointAt(game.half("Window positions"))
       game.pressPage(name)
       game.options.isInFight = true
@@ -1839,7 +1839,7 @@ for name, change in pairs({
     for label in pairs(EXPLANATIONS) do game.pointAt(game.half(label)) end
     game.pointAt(nil)
     game.pressPage("Defaults")
-    game.boxes.GOBLINHUBGOLD_DEFAULTS.press("Cancel")
+    game.boxes.GOLDSTACKS_DEFAULTS.press("Cancel")
     game.options.close()
     local left = game.leave()
     -- What the login itself changes, such as pausing a session, is the same without the page.

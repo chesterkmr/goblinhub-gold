@@ -1,5 +1,5 @@
 -- Run from the repo root: luajit tests/window_spacing_test.lua
--- Sees to it that nothing collides in our windows. Loads the files of GoblinHubGold.toc, brings the tracker, its
+-- Sees to it that nothing collides in our windows. Loads the files of GoldStacks.toc, brings the tracker, its
 -- history and the list of loot into many states with the functions of the addon, takes the edges of everything that the
 -- player sees there, and compares each two parts with the least distance between them.
 -- The distances and how wide texts are stand in tests/spacing.lua, and the sizes of the windows here. Never take a
@@ -173,23 +173,23 @@ local function newGame(language, isPlain)
     end
   end
   -- As after another Text Size, which measures and draws an open window anew
-  local function drawAnew(window) callbacks["GoblinHubGold.TextSize"][window](window) end
+  local function drawAnew(window) callbacks["GoldStacks.TextSize"][window](window) end
 
-  writable.GoblinHubGoldDB, writable.GoblinHubGoldCharacterDB = true, true
-  globals.GoblinHubGoldDB = {}
+  writable.GoldStacksDB, writable.GoldStacksCharacterDB = true, true
+  globals.GoldStacksDB = {}
   local saved = { window = { isOpen = true }, trackerTSM = false }
-  globals.GoblinHubGoldCharacterDB = saved
-  fire("ADDON_LOADED", "GoblinHubGold")
+  globals.GoldStacksCharacterDB = saved
+  fire("ADDON_LOADED", "GoldStacks")
   fire("PLAYER_ENTERING_WORLD", true, false)
 
   game.created, game.getLineHeight, game.getLines = created, getLineHeight, getLines
-  game.tracker, game.history, game.loot = game.GoblinHubGoldTracker, game.GoblinHubGoldHistory, game.GoblinHubGoldLoot
+  game.tracker, game.history, game.loot = game.GoldStacksTracker, game.GoldStacksHistory, game.GoldStacksLoot
   for _, window in ipairs({ game.tracker, game.history, game.loot }) do
     window.isPlaced = true -- dragged by the player, so that none looks for its place
   end
 
   function game.setSize(word)
-    globals.GoblinHubGoldDB.textSize = word
+    globals.GoldStacksDB.textSize = word
     ns.applyTextSize()
   end
   function game.setColorblind(isColorblind) game.isColorblind = isColorblind end
@@ -200,7 +200,7 @@ local function newGame(language, isPlain)
     drawAnew(game.tracker)
   end
   function game.playHistory(entries)
-    globals.GoblinHubGoldDB.history = entries
+    globals.GoldStacksDB.history = entries
     if not game.history:IsShown() then ns.toggleHistory(game.tracker) end
     drawAnew(game.history)
   end
@@ -208,7 +208,7 @@ local function newGame(language, isPlain)
     game.closeLoot()
     ns.toggleLoot(game.tracker, entry)
   end
-  function game.closeLoot() game.GoblinHubGoldLoot:Hide() end
+  function game.closeLoot() game.GoldStacksLoot:Hide() end
   function game.lootCoins() fire("CHAT_MSG_MONEY", "You loot 5 Copper") end
   function game.enter(name)
     game.instance = name and { name, "party" }
@@ -245,10 +245,10 @@ local function describeLoot(game, window)
   local function textsIn(font) -- without the one that only measures
     return findAll(game, function(object) return object.parent == content and object.font == font end)
   end
-  local zone, vendorHead = unpack(textsIn("GoblinHubGoldFontNormal"))
+  local zone, vendorHead = unpack(textsIn("GoldStacksFontNormal"))
   -- The other head stands in what answers to pointing at it, which has no picture of its own at rest.
   local secondHead = findAll(game, function(object)
-    return object.font == "GoblinHubGoldFontNormal" and object.text == "Auction" and object.parent ~= second
+    return object.font == "GoldStacksFontNormal" and object.text == "Auction" and object.parent ~= second
       and object.parent.parent == content
   end)[1]
   spacing.addZone(parts, zone, "the session")
@@ -264,9 +264,9 @@ local function describeLoot(game, window)
   parts.newWord = newButton.label
   local allFacts = findAll(game, function(object) return object.parent == content and rawget(object, "day") end)
   spacing.addFacts(parts, allFacts[1], "the session")
-  local started, note = unpack(textsIn("GoblinHubGoldFontHighlightSmall"))
+  local started, note = unpack(textsIn("GoldStacksFontHighlightSmall"))
   parts.add(started, "note", "when it was started", nil, { isCentered = true })
-  parts.add(textsIn("GoblinHubGoldFontHighlight")[1], "note", "the sentence", nil, { isCentered = true })
+  parts.add(textsIn("GoldStacksFontHighlight")[1], "note", "the sentence", nil, { isCentered = true })
   parts.add(note, "note", "the note", nil, { isCentered = true })
 
   parts.firstValues = {} -- which end a line only without TSM

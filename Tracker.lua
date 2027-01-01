@@ -52,10 +52,10 @@ local reader = ns.createReader(_G) -- the client keeps its texts there under the
 function ns.createSecondLine(window)
   local line = CreateFrame("Frame", nil, window.content)
   line:SetFrameLevel(line:GetFrameLevel() + 1) -- above the strip that shows while the player points at it
-  line.name = line:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNormal")
+  line.name = line:CreateFontString(nil, "ARTWORK", "GoldStacksFontNormal")
   line.name:SetPoint("LEFT", line, "LEFT", 0, 0)
   line.name:SetText(ns.AUCTION)
-  line.sum = line:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNumber")
+  line.sum = line:CreateFontString(nil, "ARTWORK", "GoldStacksFontNumber")
   return line
 end
 
@@ -71,7 +71,7 @@ function ns.fillSecondLine(line, text)
   ns.hangSum(line.sum, height, "RIGHT", line, "RIGHT", 0, 0)
 end
 
-local tracker = ns.createSessionWindow("GoblinHubGoldTracker", TITLE)
+local tracker = ns.createSessionWindow("GoldStacksTracker", TITLE)
 tracker.barRests = true -- without a session there is nothing that the bar could show
 local number, barBox, note = tracker.number, tracker.barBox, tracker.note
 local mainButton, resetButton = tracker.mainButton, tracker.resetButton
@@ -98,7 +98,7 @@ local pausedText = coins.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight
 pausedText:SetPoint("CENTER", barBox, "CENTER", 0, 0)
 pausedText:SetText(QUEUED_STATUS_SUSPENDED)
 
-local itemsNote = items.row:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontHighlightSmall")
+local itemsNote = items.row:CreateFontString(nil, "ARTWORK", "GoldStacksFontHighlightSmall")
 itemsNote:SetPoint("TOPLEFT", items.row.name, "BOTTOMLEFT", 0, -GAP_ABOVE_ITEMS_NOTE)
 
 local totalRow = ns.createRow(tracker, TOTAL)
@@ -457,9 +457,9 @@ end
 
 local hasWorked = false -- whether TSM had prices once since the login or the last click on the switch
 
--- GoblinHubGoldCharacterDB.trackerTSM: true while the player has switched the second value on, anything else for off
+-- GoldStacksCharacterDB.trackerTSM: true while the player has switched the second value on, anything else for off
 function ns.isTrackerTSMOn()
-  return GoblinHubGoldCharacterDB.trackerTSM == true
+  return GoldStacksCharacterDB.trackerTSM == true
 end
 
 -- Whether a looted item gets a second price at this moment
@@ -478,9 +478,9 @@ end
 -- matter. An open tracker and an open list of loot follow at once, a closed one when it opens.
 function ns.switchTrackerTSM(isOn)
   if isOn then
-    GoblinHubGoldCharacterDB.trackerTSM = true
+    GoldStacksCharacterDB.trackerTSM = true
   else
-    GoblinHubGoldCharacterDB.trackerTSM = nil
+    GoldStacksCharacterDB.trackerTSM = nil
   end
   hasWorked = false
   if tracker:IsVisible() then
@@ -638,10 +638,10 @@ local function finish(now, new)
   local entry, reason = ns.toEntry(session, now, GetServerTime(), UnitName("player"), reader.onlyCoins,
     ns.hasSecondValue())
   if entry then
-    ns.addEntry(GoblinHubGoldDB.history, entry)
+    ns.addEntry(GoldStacksDB.history, entry)
   end
   local finished = session
-  session, GoblinHubGoldCharacterDB.session = new, new
+  session, GoldStacksCharacterDB.session = new, new
   return entry, reason, finished
 end
 
@@ -650,7 +650,7 @@ end
 local function completeEntry(entry, finished)
   if not entry then return end
   ns.moveLines(entry, finished)
-  ns.limitLists(GoblinHubGoldDB.history, entry)
+  ns.limitLists(GoldStacksDB.history, entry)
   ns.showSaved(entry)
 end
 
@@ -703,7 +703,7 @@ local function startOrPause()
   local now = GetTime()
   if not session then
     session = ns.startSession(now, GetServerTime(), ns.getZone())
-    GoblinHubGoldCharacterDB.session = session
+    GoldStacksCharacterDB.session = session
     ns.forgetEnd(tracker)
     lastNote = nil
   elseif session.runningSince then
@@ -845,7 +845,7 @@ ns.createMinimapButton("Interface\\Icons\\INV_Misc_Coin_01", 157) -- to the left
 
 -- The finished sessions of all characters. GoldSession.lua says what an entry holds.
 ns.whenSaved(function()
-  GoblinHubGoldDB.history = ns.reopenHistory(GoblinHubGoldDB.history, { "copper" })
+  GoldStacksDB.history = ns.reopenHistory(GoldStacksDB.history, { "copper" })
 end)
 
 -- A damaged session counts as none instead of raising an error. Asks only for what the counting needs: a session goes
@@ -863,13 +863,13 @@ local function openSaved(isLogin, isReload)
   -- Any other loading screen: the session just goes on.
   if not isLogin and not isReload then return false end
 
-  local saved = GoblinHubGoldCharacterDB.session
+  local saved = GoldStacksCharacterDB.session
   if isUsable(saved) then
     ns.reopenSession(saved, GetTime(), isReload)
     session = saved
     listen()
   end
-  ns.openAsLeft(tracker, GoblinHubGoldCharacterDB, session ~= nil)
+  ns.openAsLeft(tracker, GoldStacksCharacterDB, session ~= nil)
   return session ~= nil
 end
 

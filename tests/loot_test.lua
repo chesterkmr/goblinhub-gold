@@ -1,5 +1,5 @@
 -- Run from the repo root: luajit tests/loot_test.lua
--- Loads the files of GoblinHubGold.toc with stand-ins for the bags and the game's functions, loots coins and items in
+-- Loads the files of GoldStacks.toc with stand-ins for the bags and the game's functions, loots coins and items in
 -- whole sessions, opens the list of loot from the tracker and from the history, points, scrolls, drags, changes the
 -- settings, logs in and out, and looks at what the window "Session Loot" shows, how large it is, where it
 -- stands, what moves in it while the player reads, and how much work it does. The stand-ins stop the test at any global
@@ -132,7 +132,7 @@ local function newGame(options)
   -- an entry of the history for its row there
   local list
   standIns.addRowMouse(game, created, Own, edgesOf, uiParent, function(index)
-    if type(index) == "table" then return assert(game.GoblinHubGoldHistory.list:FindFrame(index), "not in sight") end
+    if type(index) == "table" then return assert(game.GoldStacksHistory.list:FindFrame(index), "not in sight") end
     return index == "list" and list or list.getRows()[index]
   end)
 
@@ -249,7 +249,7 @@ local function newGame(options)
     for name, value in pairs(values) do globals[name] = value end
   end
   globals.HOURS_ABBR, globals.MINUTES_ABBR = "%d Hr", "%d Min" -- as wide as in the game, without a grammar code
-  game.box = boxes.GOBLINHUBGOLD_DELETE_SESSION
+  game.box = boxes.GOLDSTACKS_DELETE_SESSION
   game.boxes = boxes
 
   -- Loading. The saved tables are there only when the files have run, and nothing may ask for them before.
@@ -277,27 +277,27 @@ local function newGame(options)
     end
   end
 
-  writable.GoblinHubGoldDB, writable.GoblinHubGoldCharacterDB = true, true
+  writable.GoldStacksDB, writable.GoldStacksCharacterDB = true, true
   local saved = options.saved or {}
-  globals.GoblinHubGoldDB = copy(saved.account)
-  globals.GoblinHubGoldCharacterDB = copy(saved.character)
+  globals.GoldStacksDB = copy(saved.account)
+  globals.GoldStacksCharacterDB = copy(saved.character)
     or { window = { isOpen = true }, trackerTSM = not options.isOff or nil }
   local arrival = options.arrival or "login"
-  game.fire("ADDON_LOADED", "GoblinHubGold")
+  game.fire("ADDON_LOADED", "GoldStacks")
   game.fire("PLAYER_ENTERING_WORLD", arrival == "login", arrival == "reload")
 
   -- Logout or reload. Returns what the game has saved.
   function game.leave()
     game.fire("PLAYER_LEAVING_WORLD")
     game.fire("PLAYER_LOGOUT")
-    return { account = copy(globals.GoblinHubGoldDB), character = copy(globals.GoblinHubGoldCharacterDB) }
+    return { account = copy(globals.GoldStacksDB), character = copy(globals.GoldStacksCharacterDB) }
   end
-  standIns.addClearing(game, created, game.GoblinHubGoldHistory, game.boxes)
+  standIns.addClearing(game, created, game.GoldStacksHistory, game.boxes)
   -- The tables themselves
-  function game.session() return globals.GoblinHubGoldCharacterDB.session end
-  function game.entry(place) return globals.GoblinHubGoldDB.history[place] end
-  function game.history() return globals.GoblinHubGoldDB.history end
-  function game.account() return globals.GoblinHubGoldDB end
+  function game.session() return globals.GoldStacksCharacterDB.session end
+  function game.entry(place) return globals.GoldStacksDB.history[place] end
+  function game.history() return globals.GoldStacksDB.history end
+  function game.account() return globals.GoldStacksDB end
 
   -- Time and loot
 
@@ -338,7 +338,7 @@ local function newGame(options)
 
   -- The player
 
-  local window, tracker, history = game.GoblinHubGoldLoot, game.GoblinHubGoldTracker, game.GoblinHubGoldHistory
+  local window, tracker, history = game.GoldStacksLoot, game.GoldStacksTracker, game.GoldStacksHistory
   local function find(what, accepts)
     local found = {}
     for _, object in ipairs(created) do
@@ -351,13 +351,13 @@ local function newGame(options)
     return texts
   end
   list = window.list
-  local zone, vendorHead = unpack(textsIn("GoblinHubGoldFontNormal"))
+  local zone, vendorHead = unpack(textsIn("GoldStacksFontNormal"))
   local secondHead = find("head of the second values", function(object)
-    return object.font == "GoblinHubGoldFontNormal" and object.text == "Auction" and object.parent ~= window.secondLine
+    return object.font == "GoldStacksFontNormal" and object.text == "Auction" and object.parent ~= window.secondLine
       and object.parent.parent == window.content
   end)
-  local sentence = textsIn("GoblinHubGoldFontHighlight")[1]
-  local started, note = unpack(textsIn("GoblinHubGoldFontHighlightSmall"))
+  local sentence = textsIn("GoldStacksFontHighlight")[1]
+  local started, note = unpack(textsIn("GoldStacksFontHighlightSmall"))
   local facts = find("facts", function(object) return object.day and object.parent == window.content end)
   local listButton = find("list button", function(object)
     return object.frameType == "Button" and object.width == 20 and object.parent.parent == tracker.body
@@ -417,7 +417,7 @@ local function newGame(options)
     if game.box.escape() then return end
     for _, name in ipairs(specialFrames) do game[name]:Hide() end
   end
-  function game.type(text) slashCommands.GOBLINHUBGOLD(text) end
+  function game.type(text) slashCommands.GOLDSTACKS(text) end
   function game.switchTSM(isOn) ns.switchTrackerTSM(isOn) end -- what the options page does
   function game.isTSMOn() return ns.isTrackerTSMOn() end
   function game.resetPlaces() ns.resetPlaces() end
@@ -448,7 +448,7 @@ local function newGame(options)
     })[setting])
   end
   function game.choose(textSize) -- what the options page does with the Text Size of our windows
-    globals.GoblinHubGoldDB.textSize = textSize
+    globals.GoldStacksDB.textSize = textSize
     ns.applyTextSize()
   end
   function game.changeColor(quality, value)
@@ -1171,7 +1171,7 @@ local function openHistoryWith(entries, options)
   options = options or {}
   options.saved = { account = { history = entries }, character = options.character }
   local game = newGame(options)
-  if not game.GoblinHubGoldTracker:IsShown() then game.type("") end
+  if not game.GoldStacksTracker:IsShown() then game.type("") end
   game.openHistory()
   game.takeSounds()
   return game
@@ -1241,7 +1241,7 @@ do
   expectEqual("the parts of the button", game.partOfButton(), "2 2 20 20 in 24 24, hit -2 -2 -2 -2: "
     .. "4 5 2 2, 8 5 8 2, 4 9 2 2, 8 9 8 2, 4 13 2 2, 8 13 8 2")
   expectEqual("the button at rest", game.button(), "Up, gold, moved by 0")
-  expectEqual("the tracker is as wide and high as before", game.place(game.GoblinHubGoldTracker),
+  expectEqual("the tracker is as wide and high as before", game.place(game.GoldStacksTracker),
     "16 to 268, 257 to 511")
   local HINT = "TOPLEFT at BOTTOMLEFT 4 -4 " .. TITLE
     .. "\nThe loot counted in this session, and when you got it. (gold)\n"
@@ -1258,7 +1258,7 @@ do
     expectEqual("the button of an open list", game.button(), "Down, white, moved by 1, framed")
     expectEqual("its tooltip at once", game.tooltip(), HINT .. "<Click to hide> (green)")
     expectEqual("the sound of opening", game.takeSounds(), "on")
-    expectEqual("raised", game.raised, game.GoblinHubGoldLoot)
+    expectEqual("raised", game.raised, game.GoldStacksLoot)
     game.clickList(isClickFirst)
     expectEqual("the button closes the list", game.isOpen(), false)
     expectEqual("the button of a closed list", game.button(), "Up, white, moved by 0")
@@ -1267,7 +1267,7 @@ do
   end
   game.pointAtList(false)
   expectEqual("the button left", game.button() .. game.tooltip(), "Up, gold, moved by 0")
-  game.drag(game.GoblinHubGoldTracker, 16, 500) -- in the lower half of the screen the tooltip hangs above
+  game.drag(game.GoldStacksTracker, 16, 500) -- in the lower half of the screen the tooltip hangs above
   game.pointAtList(true)
   expectEqual("the place of its tooltip further down", game.tooltip():match("^BOTTOMLEFT at TOPLEFT 4 6"),
     "BOTTOMLEFT at TOPLEFT 4 6")
@@ -1277,7 +1277,7 @@ end
 
 for way, close in pairs({
   X = function(game) game.closeWithX() end, Escape = function(game) game.escape() end,
-  ["losing control"] = function(game) game.GoblinHubGoldLoot:Hide() end,
+  ["losing control"] = function(game) game.GoldStacksLoot:Hide() end,
   ["hiding the interface"] = function(game)
     game.showInterface(false)
     game.showInterface(true)
@@ -1291,8 +1291,8 @@ for way, close in pairs({
   expectEqual("open after " .. way, game.isOpen(), false)
   expectEqual("the button after " .. way, game.button(), "Up, gold, moved by 0")
   expectEqual("the sound of " .. way, game.takeSounds(), way == "X" and "quit" or "")
-  expectEqual("the tracker after " .. way, game.GoblinHubGoldTracker:IsVisible(), true)
-  expectEqual("the history after " .. way, game.GoblinHubGoldHistory:IsVisible(), way == "X" or way == "losing control")
+  expectEqual("the tracker after " .. way, game.GoldStacksTracker:IsVisible(), true)
+  expectEqual("the history after " .. way, game.GoldStacksHistory:IsVisible(), way == "X" or way == "losing control")
   game.clickList()
   expectEqual("opened again after " .. way, game.rows(), "12:00:00 Silk Cloth | 1s 50c")
 end
@@ -1300,7 +1300,7 @@ end
 do -- "Tracker gets small", and closed
   local game = open()
   local place = game.place()
-  standIns.clickArrow(game.GoblinHubGoldTracker, "Minimize")
+  standIns.clickArrow(game.GoldStacksTracker, "Minimize")
   expectEqual("the button of the small tracker", pcall(game.clickList), false)
   game.pass(1)
   game.loot(SILK)
@@ -1311,7 +1311,7 @@ do -- "Tracker gets small", and closed
   expectEqual("the sum without the tracker", game.top():match("^%S+ %S+"), "2s 50c")
   expectEqual("the place without the tracker", game.place(), place)
   game.type("")
-  standIns.clickArrow(game.GoblinHubGoldTracker, "Maximize")
+  standIns.clickArrow(game.GoldStacksTracker, "Maximize")
   expectEqual("the button of the large tracker", game.button(), "Down, gold, moved by 1, framed")
 end
 
@@ -1325,7 +1325,7 @@ do -- "In a fight": the stand-ins stop the test at anything that is blocked ther
   game.loot(SWORD)
   game.scroll(3)
   game.point(2)
-  game.drag(game.GoblinHubGoldLoot, 500, 100)
+  game.drag(game.GoldStacksLoot, 500, 100)
   game.pointAway()
   expectEqual("dragged in a fight", game.place(), "500 to 903, 100 to 492")
   game.closeWithX()
@@ -1345,7 +1345,7 @@ do
   local plain = game.openPlain(252, 333) -- another window of the addon
   expectEqual("another window goes past it", game.place(plain), "687 to 939, 257 to 590")
   game.closeWithX()
-  game.drag(game.GoblinHubGoldTracker, 1000, 100)
+  game.drag(game.GoldStacksTracker, 1000, 100)
   game.clickList()
   -- 1000 - 8 - 403 = 589: there the other window is in the way, so it goes past that one too.
   expectEqual("on the side with more room, past another window", game.place(), "276 to 679, 257 to 649")
@@ -1357,7 +1357,7 @@ end
 
 do -- loot while the player drags the window: it gets no new anchors before the end
   local game = open()
-  local window = game.GoblinHubGoldLoot
+  local window = game.GoldStacksLoot
   window.scripts.OnDragStart(window, "LeftButton")
   local points = window.points
   game.loot(SILK)
@@ -1369,13 +1369,13 @@ end
 
 do
   local game = savedAndOpen()
-  local history = game.place(game.GoblinHubGoldHistory)
+  local history = game.place(game.GoldStacksHistory)
   expectEqual("the history beside the tracker", history, "276 to 580, 257 to 655")
   game.openSaved(1)
   expectEqual("beyond the history", game.place(), "588 to 991, 257 to 649")
-  expectEqual("the history stays", game.place(game.GoblinHubGoldHistory), history)
+  expectEqual("the history stays", game.place(game.GoldStacksHistory), history)
   -- "Dragged": it opens there again, whatever it is opened from
-  game.drag(game.GoblinHubGoldLoot, 700, 40)
+  game.drag(game.GoldStacksLoot, 700, 40)
   game.openSaved(1)
   expectEqual("closed with a second click on the row", game.isOpen(), false)
   game.clickList()
@@ -1394,37 +1394,37 @@ for _, keepsPlacedMark in ipairs({ false, true }) do
   game.openSaved(1)
   local places = {}
   local function readPlaces()
-    for _, name in ipairs({ "GoblinHubGoldTracker", "GoblinHubGoldHistory", "GoblinHubGoldLoot" }) do
+    for _, name in ipairs({ "GoldStacksTracker", "GoldStacksHistory", "GoldStacksLoot" }) do
       places[name] = game.place(game[name])
     end
-    return places.GoblinHubGoldTracker .. "; " .. places.GoblinHubGoldHistory .. "; " .. places.GoblinHubGoldLoot
+    return places.GoldStacksTracker .. "; " .. places.GoldStacksHistory .. "; " .. places.GoldStacksLoot
   end
   local first = readPlaces()
   expectEqual("never moved" .. at, game.hasMovedWindow(), false)
-  game.drag(game.GoblinHubGoldLoot, 16, 257) -- where the tracker belongs
+  game.drag(game.GoldStacksLoot, 16, 257) -- where the tracker belongs
   expectEqual("only the list was moved" .. at, game.hasMovedWindow(), true)
-  game.drag(game.GoblinHubGoldTracker, 600, 300)
-  game.drag(game.GoblinHubGoldHistory, 900, 10)
+  game.drag(game.GoldStacksTracker, 600, 300)
+  game.drag(game.GoldStacksHistory, 900, 10)
   game.resetPlaces()
   expectEqual("the list beside the window it came from" .. at, readPlaces(), first)
   expectEqual("nothing counts as moved" .. at, game.hasMovedWindow(), false)
-  expectEqual("the last one is raised" .. at, game.raised, game.GoblinHubGoldLoot)
+  expectEqual("the last one is raised" .. at, game.raised, game.GoldStacksLoot)
 
   game.clickList() -- now it comes from the tracker, and stands beyond the history, which is open
-  game.drag(game.GoblinHubGoldLoot, 900, 300)
+  game.drag(game.GoldStacksLoot, 900, 300)
   game.resetPlaces()
   expectEqual("opened from the tracker" .. at, game.place(), "588 to 991, 257 to 649")
   game.openHistory()
   game.resetPlaces()
   expectEqual("the history is closed" .. at, game.place(), "276 to 679, 257 to 649")
 
-  game.drag(game.GoblinHubGoldLoot, 900, 300)
+  game.drag(game.GoldStacksLoot, 900, 300)
   game.clickList()
   game.resetPlaces()
   expectEqual("closed stays closed" .. at, game.isOpen(), false)
   game.clickList()
   expectEqual("closed during the reset" .. at, game.place(), "276 to 679, 257 to 649")
-  game.drag(game.GoblinHubGoldLoot, 900, 300)
+  game.drag(game.GoldStacksLoot, 900, 300)
   game.type("") -- the window that it came from is closed
   game.resetPlaces()
   expectEqual("the tracker is closed" .. at, game.place(), "16 to 419, 188 to 580")
@@ -1435,7 +1435,7 @@ do
   local game = open({ scale = 2 })
   playSome(game)
   expectEqual("the game's text at 200%", game.size(), WIDTH_AT_200 .. " " .. HEIGHT_AT_200)
-  game.drag(game.GoblinHubGoldLoot, 300, 20)
+  game.drag(game.GoldStacksLoot, 300, 20)
   game.choose("medium")
   expectEqual("ours is medium", game.size(), WIDTH .. " " .. HEIGHT)
   expectEqual("its corner", game.place():match("^%d+") .. " " .. game.place():match(", (%d+)"), "300 20")
@@ -1823,7 +1823,7 @@ for name, options in pairs({
   game.pointAway()
   game.moveTo("vendor head")
   expectEqual("pointing at the only head, " .. name, game.strips() .. game.tooltip(), "")
-  expectEqual("the tracker without TSM, " .. name, game.place(game.GoblinHubGoldTracker), "16 to 268, 257 to 511")
+  expectEqual("the tracker without TSM, " .. name, game.place(game.GoldStacksTracker), "16 to 268, 257 to 511")
 end
 
 -- A character who has never touched the switch: with TSM the list is as without it, for a session that was saved with a
@@ -1897,7 +1897,7 @@ for _, scale in ipairs({ 1, 2 }) do
   end
 
   local game = open({ hasTSM = true, scale = scale, unloaded = { SILK } })
-  if scale == 2 then game.drag(game.GoblinHubGoldLoot, 100, 50) end -- so that the tooltip has room on its right
+  if scale == 2 then game.drag(game.GoldStacksLoot, 100, 50) end -- so that the tooltip has room on its right
   expectAnswers("nothing looted", game)
   -- "Empty list": nothing answers where the head would be, until the first line brings it.
   local headRight = (scale == 1 and 448 - 77 / 2 - 466 / 2 or 737 - 154 / 2 - 755 / 2)
@@ -1952,7 +1952,7 @@ do -- "List at the right edge" and where else it hangs. The list is 496 wide. Ea
     { 100, 765, ON_RIGHT }, { 100, 766 },
   }) do
     local left, width, place = unpack(case)
-    game.drag(game.GoblinHubGoldLoot, left, 100)
+    game.drag(game.GoldStacksLoot, left, 100)
     game.sizeTooltip(width, 104)
     for _, part in ipairs({ "head", "line" }) do
       local at = (", %s, list at %d, tooltip %d wide"):format(part, left, width)
@@ -1969,7 +1969,7 @@ end
 do -- "No room at all": the list is 785 wide at 200%, so 286 are free on both sides. The tooltip is taken as 432 by 238.
   local game = open({ hasTSM = true, scale = 2 })
   game.lootCoins(500)
-  game.drag(game.GoblinHubGoldLoot, 290, 78)
+  game.drag(game.GoldStacksLoot, 290, 78)
   game.sizeTooltip(432, 238)
   game.moveTo("head")
   expectEqual("no room at all", game.lookAtTooltip() .. " " .. game.tooltip(), "over " .. ON_RIGHT .. AUCTION_HINT)
@@ -1987,7 +1987,7 @@ for _, part in ipairs({ "line", "head" }) do
   -- A drag that begins there: the tooltip goes, and the strip stays with the mouse.
   game.moveTo(part)
   expectEqual("the drag reaches the window" .. at, game.reachesWindow(), true)
-  local loot = game.GoblinHubGoldLoot
+  local loot = game.GoldStacksLoot
   loot.scripts.OnDragStart(loot, loot.dragButton)
   game.updateTooltip()
   expectEqual("during the drag" .. at, game.strips() .. game.tooltip(), STRIP)
@@ -2053,8 +2053,8 @@ end
 do -- The interface hides, and the list hears of it before the button under the mouse, which is then drawn once more.
   local game = open()
   game.pointAtList(true)
-  game.GoblinHubGoldTracker.shown = false
-  game.GoblinHubGoldLoot:Hide()
+  game.GoldStacksTracker.shown = false
+  game.GoldStacksLoot:Hide()
   expectEqual("the button after that", game.button(), "Up, white, moved by 0")
 end
 
@@ -3138,7 +3138,7 @@ for _, form in ipairs({ "large", "small", "closed" }) do
     local at = (", the tracker %s, the list of session %d"):format(form, shown)
     local old = newEntry({ lines = { lineOf(HOUR_AGO, 1000, "-", 1, SWORD) } })
     local game = openHistoryWith({ old }, { unloaded = { SWORD, SILK } })
-    local tracker = game.GoblinHubGoldTracker
+    local tracker = game.GoldStacksTracker
     game.press("Start")
     game.lootCoins(300)
     game.loot(SILK)
@@ -3216,9 +3216,9 @@ for name, case in pairs({
 }) do
   local at = ", " .. name .. " is deleted"
   local game = openInStratholme({ hasTSM = true }, 3)
-  game.drag(game.GoblinHubGoldHistory, 1000, 100)
+  game.drag(game.GoldStacksHistory, 1000, 100)
   game.clickList()
-  game.drag(game.GoblinHubGoldLoot, 300, 100)
+  game.drag(game.GoldStacksLoot, 300, 100)
   for _ = 1, 15 do game.loot(SILK) end
   game.pass(600)
   game.scroll(4)
@@ -3302,11 +3302,11 @@ do
     local hasTSM = evening % 2 == 0
     local game = openHistoryWith(twentyLists(14), { hasTSM = hasTSM, unloaded = { unpack(UNKNOWN) },
       character = { window = { isOpen = true }, trackerTSM = hasTSM or nil } })
-    local tracker, history = game.GoblinHubGoldTracker, game.GoblinHubGoldHistory
+    local tracker, history = game.GoldStacksTracker, game.GoldStacksHistory
     game.drag(tracker, 16, 100) -- side by side, so that none covers another one
     game.drag(history, 1000, 100)
     game.clickList()
-    game.drag(game.GoblinHubGoldLoot, 300, 100)
+    game.drag(game.GoldStacksLoot, 300, 100)
     game.clickList()
     -- What has to stand in the tracker without a session: the words, and for a saved one its entry, coins and items.
     -- before: that entry in words, which nothing may change
@@ -3475,13 +3475,13 @@ do
     newEntry({ lines = { lineOf(HOUR_AGO, 1234567890, "-", 1, 11) } }), newEntry({ lines = { HOUR_AGO .. " 1000" } }),
   })
   game.openSaved(1)
-  local width = game.GoblinHubGoldLoot.width
+  local width = game.GoldStacksLoot.width
   expectEqual("the width of a large value", width, WIDTH + (#"123,456g 78s 90c" - #"88g 88s 88c") * 7)
   game.openSaved(2)
-  expectEqual("the width with another session", game.GoblinHubGoldLoot.width, width)
+  expectEqual("the width with another session", game.GoldStacksLoot.width, width)
   game.openSaved(2)
   game.openSaved(2)
-  expectEqual("the width after opening it again", game.GoblinHubGoldLoot.width, WIDTH)
+  expectEqual("the width after opening it again", game.GoldStacksLoot.width, WIDTH)
   ITEMS[11] = nil
 end
 
@@ -3533,7 +3533,7 @@ do
         runningSince = 1, startedAt = NOON - 1 })
       saved.character.window.isOpen = false
       local game = newGame({ saved = saved, arrival = "reload", hasTSM = hasTSM, unloaded = { DUST, EAR } })
-      expectEqual("the tracker is closed" .. at, game.GoblinHubGoldTracker:IsShown(), false)
+      expectEqual("the tracker is closed" .. at, game.GoldStacksTracker:IsShown(), false)
 
       -- drawn, widths: what the messages may cost at most. Every one of them reads as many lines, however many there
       -- are, and makes no new frame once there are 12. isInPlace: whether only lines are drawn that were there before

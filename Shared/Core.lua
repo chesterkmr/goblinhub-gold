@@ -14,14 +14,14 @@ local addonName, ns = ...
 
 -- The Text Size: the one saved for our windows or, without one, the game's.
 do -- so that the names in here are not in the way of the rest of the file
-  -- The sizes of the game's own setting, by the word in GoblinHubGoldDB.textSize
+  -- The sizes of the game's own setting, by the word in GoldStacksDB.textSize
   local SIZES = { small = 0.8571, medium = 1, large = 1.1429, extraLarge = 1.4286, huge = 1.7143, gigantic = 2 }
 
   -- The fonts of Fonts.xml. Read before anything changes them, so height is that at the normal Text Size.
   local fonts = {}
   for _, name in ipairs({
-    "GoblinHubGoldFontNormal", "GoblinHubGoldFontHighlight", "GoblinHubGoldFontHighlightSmall",
-    "GoblinHubGoldFontDisable", "GoblinHubGoldFontNumber",
+    "GoldStacksFontNormal", "GoldStacksFontHighlight", "GoldStacksFontHighlightSmall",
+    "GoldStacksFontDisable", "GoldStacksFontNumber",
   }) do
     fonts[name] = GetFontInfo(name)
   end
@@ -29,7 +29,7 @@ do -- so that the names in here are not in the way of the rest of the file
   -- Returns the saved word, nil for the game's Text Size. An unknown one, for example from a later version, counts as
   -- none.
   function ns.getTextSize()
-    local word = GoblinHubGoldDB.textSize
+    local word = GoldStacksDB.textSize
     if SIZES[word] then return word end
   end
 
@@ -48,12 +48,12 @@ do -- so that the names in here are not in the way of the rest of the file
     for _, font in pairs(fonts) do
       font.fontObject:SetFontHeight(ns.scale(font.height))
     end
-    EventRegistry:TriggerEvent("GoblinHubGold.TextSize")
+    EventRegistry:TriggerEvent("GoldStacks.TextSize")
   end
 
   -- Of a line in the small font. Asked for, because that font is higher in some languages.
   function ns.getNoteHeight()
-    return ns.scale(fonts.GoblinHubGoldFontHighlightSmall.height)
+    return ns.scale(fonts.GoldStacksFontHighlightSmall.height)
   end
 end
 
@@ -128,7 +128,7 @@ do -- so that the names in here are not in the way of the rest of the file
     end
   end
 
-  function GoblinHubGoldMinimapEnter(_, line)
+  function GoldStacksMinimapEnter(_, line)
     pointedLine = line
     -- To the side with more room. On the other one the client may push the tooltip back over the list.
     local isOnLeft = ns.measureFrame(line).right < UIParent:GetWidth() / 2
@@ -137,9 +137,9 @@ do -- so that the names in here are not in the way of the rest of the file
     GameTooltip:Show()
   end
 
-  GoblinHubGoldMinimapLeave = leaveLine
+  GoldStacksMinimapLeave = leaveLine
 
-  function GoblinHubGoldMinimapClick(_, mouseButton)
+  function GoldStacksMinimapClick(_, mouseButton)
     leaveLine() -- the list closes with the click
     if mouseButton == "RightButton" then
       ns.openOptions()
@@ -163,11 +163,11 @@ local eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("ADDON_LOADED")
 eventFrame:SetScript("OnEvent", function(_, _, loadedAddonName)
   if loadedAddonName ~= addonName then return end
-  if type(GoblinHubGoldCharacterDB) ~= "table" then
-    GoblinHubGoldCharacterDB = {}
+  if type(GoldStacksCharacterDB) ~= "table" then
+    GoldStacksCharacterDB = {}
   end
-  if type(GoblinHubGoldDB) ~= "table" then
-    GoblinHubGoldDB = {}
+  if type(GoldStacksDB) ~= "table" then
+    GoldStacksDB = {}
   end
   -- Only now, because the game may report its Text Size before the saved choice is there.
   ns.applyTextSize()
@@ -182,9 +182,9 @@ end)
 -- [word] = what the command does with this word behind it. Without one, and with any other, it calls ns.main.toggle.
 ns.commands = { options = function() ns.openOptions() end } -- from OptionsPage.lua, which loads later
 
-SLASH_GOBLINHUBGOLD1 = ns.addon.command
+SLASH_GOLDSTACKS1 = ns.addon.command
 -- text: what the player typed after the command. The game has already trimmed it.
-SlashCmdList.GOBLINHUBGOLD = function(text)
+SlashCmdList.GOLDSTACKS = function(text)
   local act = ns.commands[text:lower()] or ns.main.toggle
   act()
 end

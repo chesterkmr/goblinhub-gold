@@ -1,7 +1,7 @@
 -- The history of the gold tracker: what is its own in the window of HistoryWindow.lua, which draws the entries and
 -- deletes them. Here are its texts, gold per hour in two columns of coins, the second value and the notes in the
 -- tooltip, the click that shows the loot of an entry in the window of LootWindow.lua, and colorblind mode, which
--- changes the coins. The list is GoblinHubGoldDB.history, which Tracker.lua fills.
+-- changes the coins. The list is GoldStacksDB.history, which Tracker.lua fills.
 
 local _, ns = ...
 local sizes = ns.sizes
@@ -58,10 +58,10 @@ end
 
 -- HistoryWindow.lua says what each field is for.
 local history = ns.createHistory({
-  name = "GoblinHubGoldHistory",
-  question = "GOBLINHUBGOLD_DELETE_SESSION",
+  name = "GoldStacksHistory",
+  question = "GOLDSTACKS_DELETE_SESSION",
   questionText = "%s, %s per hour",
-  clearQuestion = "GOBLINHUBGOLD_DELETE_ALL_SESSIONS",
+  clearQuestion = "GOLDSTACKS_DELETE_ALL_SESSIONS",
   noun = "gold",
   ask = function(entry)
     return entry.lines and "Delete this session and its loot list?" or "Delete this session?"
@@ -69,7 +69,7 @@ local history = ns.createHistory({
   columns = {},
   marksIncomplete = true,
   setButton = ns.setHistoryButton,
-  getEntries = function() return GoblinHubGoldDB.history end,
+  getEntries = function() return GoldStacksDB.history end,
   startDrawing = function(entries, ruler)
     smallerCoinWidth = ns.measureSums(ruler, getAmountHeight(), {
       GetMoneyString(sizes.WIDEST_TWO_DIGITS * COPPER_PER_SILVER), GetMoneyString(sizes.WIDEST_TWO_DIGITS),
@@ -80,8 +80,8 @@ local history = ns.createHistory({
   getRate = function(entry) return ns.getRate(entry.copper, entry.seconds) end,
   formatRate = formatRate,
   createAmount = function(row)
-    row.largerCoin = row:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNumber")
-    row.smallerCoin = row:CreateFontString(nil, "ARTWORK", "GoblinHubGoldFontNumber")
+    row.largerCoin = row:CreateFontString(nil, "ARTWORK", "GoldStacksFontNumber")
+    row.smallerCoin = row:CreateFontString(nil, "ARTWORK", "GoldStacksFontNumber")
   end,
   getAmountWidth = function(rate, ruler)
     local largerCoin = splitRate(rate)

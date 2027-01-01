@@ -75,13 +75,11 @@ The options also have the text size, the switch for auction prices, and Reset Po
 
 ## Install
 
-GoldStacks used to be called GoblinHub Gold, and its zip and folder are still named `GoblinHubGold`. Don't rename the folder, because the game finds your saved sessions by its name.
-
-1. Open the [Releases page](https://github.com/chesterkmr/goblinhub-gold/releases). Under Assets of the newest version, download the zip whose name starts with `GoblinHubGold`, not "Source code".
-2. Unzip it into `World of Warcraft/_forever_/Interface/AddOns`, so that `AddOns/GoblinHubGold/GoblinHubGold.toc` exists.
+1. Open the [Releases page](https://github.com/chesterkmr/goldstacks/releases). Under Assets of the newest version, download the zip whose name starts with `GoldStacks`, not "Source code".
+2. Unzip it into `World of Warcraft/_forever_/Interface/AddOns`, so that `AddOns/GoldStacks/GoldStacks.toc` exists.
 3. Start the game. If it's already running, restart it.
 
-To update, replace the old `GoblinHubGold` folder with the new one and restart the game. Your settings, sessions, history and loot lists are kept.
+To update, replace the old `GoldStacks` folder with the new one and restart the game. Your settings, sessions, history and loot lists are kept. If your version is older than v0.2.0-alpha, you have to copy them by hand, and the [changelog](CHANGELOG.md) says how.
 
 If the game lists GoldStacks as out of date, tick "Load out of date AddOns" in the AddOns list.
 
@@ -94,7 +92,7 @@ If the game lists GoldStacks as out of date, tick "Load out of date AddOns" in t
 
 ## Report a problem
 
-Open an issue on the [Issues page](https://github.com/chesterkmr/goblinhub-gold/issues). Say which version of GoldStacks you have, which language your game is in and what you did, and add a screenshot or the text of the Lua error.
+Open an issue on the [Issues page](https://github.com/chesterkmr/goldstacks/issues). Say which version of GoldStacks you have, which language your game is in and what you did, and add a screenshot or the text of the Lua error.
 
 If loot was counted wrongly, name the item and add a screenshot of its line in the chat. If it's about the button, say which other addons change your minimap.
 

@@ -16,6 +16,11 @@ local PAUSED = 0.45 -- of each color, while the session is paused. Any darker, b
 local UNKNOWN_COLOR = { r = 0.24, g = 0.23, b = 0.21 } -- below the stripes
 -- Of the dark veil over all pieces but the one that the player points at, and how long it takes to come
 local VEIL_ALPHA, VEIL_SECONDS = 0.55, 0.15
+-- The filling of each piece. Not common-stat-bar-white, which ns.createBar takes by itself: its art gets nearly twice
+-- as bright from left to right, and a status bar cuts its art off at its value, so a piece would be the darker the
+-- further left it ends. This bar art of the game is made to be laid side by side, so it is as bright at every place:
+-- github.com/Ketho/BlizzardInterfaceResources, branch "forever", Resources/AtlasInfo.lua, tilesHorizontally
+local FILLING = "UI-Frame-Bar-Fill-White"
 
 -- From the left: the keys of ns.getPieces. A rarity has its place whatever it is worth, so that the place tells it too.
 local KEYS = { "coins", 0, 1, 2, 3, 4, 5, 6, 7, 8, "unknown" }
@@ -65,7 +70,7 @@ function ns.createRarityBar(window)
   local barBox = window.barBox
   local parts, areas = {}, {}
   for index, key in ipairs(KEYS) do
-    local bar = ns.createBar(barBox, #KEYS + 1 - index)
+    local bar = ns.createBar(barBox, #KEYS + 1 - index, FILLING)
     bar:SetPoint("RIGHT", barBox, "RIGHT", -sizes.BAR_INSET, 0)
     local filling = bar:GetStatusBarTexture()
     local light = bar:CreateTexture(nil, "OVERLAY")

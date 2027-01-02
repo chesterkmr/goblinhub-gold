@@ -714,6 +714,30 @@ end
 
 -- Head, lines and sentences
 
+-- Nothing of the tracker below shines through the list. The ground of the game's tooltip template is not solid,
+-- whatever color it gets, so the list has one of its own inside the border, and that of the template is not there.
+do
+  local game = start()
+  game.loot(SWORD)
+  game.open("Rare")
+  expectEqual("the ground of the template, which would lie over ours", game.list.backdrop, "0 0 0 0")
+  local grounds = {}
+  for _, object in ipairs(game.created) do
+    if object.parent == game.list and object.color then table.insert(grounds, object) end
+  end
+  expectEqual("how many grounds", #grounds, 1)
+  local ground = grounds[1]
+  expectEqual("its color, without an alpha and so solid", ground.color, "0.086 0.082 0.09")
+  expectEqual("below everything else", ground.layer .. " " .. ground.sublevel, "BACKGROUND -8")
+  assert(ground:IsVisible() and (ground.alpha or 1) == 1, "the ground is not there")
+  local left, right, top, bottom = game.edgesOf(game.list)
+  local groundLeft, groundRight, groundTop, groundBottom = game.edgesOf(ground)
+  expectNear("its left edge", groundLeft - left, 3)
+  expectNear("its right edge", right - groundRight, 3)
+  expectNear("its upper edge", top - groundTop, 3)
+  expectNear("its lower edge", groundBottom - bottom, 3)
+end
+
 do
   local game = start({ items = { [21] = { 0, 2 * SILVER, "Cracked Jaw" }, [22] = { 0, 10 * SILVER, "Old Bone" },
     [23] = { 3, 30 * SILVER, "Blue Sword" } } })

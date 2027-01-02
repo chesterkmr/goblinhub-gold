@@ -28,6 +28,9 @@ local COLORS = {
 }
 local COIN_COLOR, UNKNOWN_COLOR, PAUSED = { 1, 0.8, 0 }, { 0.24, 0.23, 0.21 }, 0.45
 local VEIL = "0 0 0 0.55" -- over the pieces that step back
+-- Of a piece. It is as bright at every place, which common-stat-bar-white is not: measured on the file of the game, it
+-- has 44 % of its color at 5 % of its width and 82 % at 92 %.
+local EVEN_FILLING = "UI-Frame-Bar-Fill-White"
 
 -- The items of these tests by their numbers: rarity and price at a vendor
 local ITEMS = {
@@ -115,6 +118,13 @@ function standIns.newGoldGame(saved, arrival, options)
   end
   function Own:SetAlpha(alpha) self.alpha = alpha end
   function Own:SetStatusBarColor(...) self.barColor = table.concat({ ... }, " ") end
+  function Own:SetBackdropColor(...) self.backdrop = table.concat({ ... }, " ") end
+  local createTexture = Own.CreateTexture
+  function Own:CreateTexture(_, layer, _, sublevel)
+    local texture = createTexture(self)
+    texture.layer, texture.sublevel = layer, sublevel
+    return texture
+  end
   function Own:AddMaskTexture(mask) self.mask = mask end
   function Own:SetAtlas(atlas, usesItsSize, _, _, ...)
     self.atlas, self.usesItsSize, self.wraps = atlas, usesItsSize, table.concat({ ... }, " ")
@@ -484,6 +494,9 @@ function standIns.newGoldGame(saved, arrival, options)
       local color = index == 1 and COIN_COLOR or index == #NAMES and UNKNOWN_COLOR or game.colors[index - 2]
         or { 1, 1, 1 }
       expectEqual("the color of " .. NAMES[index], bar.barColor, describe(color, getBrightness(NAMES[index])))
+      -- A piece is a part cut out of its art, wherever that is. So only with an art that is the same from left to right
+      -- does it show its own color and no shade of it.
+      expectEqual("the filling of " .. NAMES[index], bar.fillingArt, EVEN_FILLING)
       local left, right = endsOf(bar.filling)
       expectNear("where the bar begins", left, 0)
       assert(bar.filling.mask == barBox.mask and right <= barWidth + 1e-6, "a bar beyond its box: " .. NAMES[index])

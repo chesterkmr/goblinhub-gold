@@ -33,6 +33,9 @@ function standIns.addBars(created, Own)
     self.filling = self.filling or self:CreateTexture()
     return self.filling
   end
+  -- Noted on the bar and not on its filling, which is made only when somebody asks for it. Nobody does that for a row
+  -- of the history, whose bar glide could not place.
+  function Own:SetStatusBarTexture(atlas) self.fillingArt = atlas end
   function Own:SetValue(value, interpolation)
     self.value = value
     self.filled = interpolation and (self.filled or 0) or value

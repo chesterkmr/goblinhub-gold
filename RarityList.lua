@@ -25,6 +25,8 @@ local USUAL_SUM = 888888 -- in copper. There is always room for 88 of each coin.
 
 -- That of our windows, but nothing shines through: the rows of the tracker lie below.
 local GROUND = { 0.086, 0.082, 0.09 }
+-- How far it stays inside the list, as the ground of the game's tooltips does: their border is a line from 2 to 3 in.
+local GROUND_INSET = 3
 
 -- Times in seconds
 local OPEN_SECONDS = 0.2 -- how long the mouse has to be on the bar, so that crossing it opens nothing
@@ -82,7 +84,14 @@ function ns.createRarityList(window, bar, getShown)
   local frame = CreateFrame("Frame", nil, window, "TooltipBackdropTemplate")
   frame:Hide()
   frame:SetFrameStrata("HIGH") -- above our other windows
-  frame:SetBackdropColor(unpack(GROUND))
+  -- The ground of the template cannot be made solid: its art, Tooltip-NineSlice-Center, has an alpha of 195 of 255,
+  -- and SetBackdropColor can only take from that. The art is dark too, and darkens every color. So it is not shown, and
+  -- ours lies below everything else, inside the border.
+  frame:SetBackdropColor(0, 0, 0, 0)
+  local ground = frame:CreateTexture(nil, "BACKGROUND", nil, -8)
+  ground:SetColorTexture(unpack(GROUND))
+  ground:SetPoint("TOPLEFT", frame, "TOPLEFT", GROUND_INSET, -GROUND_INSET)
+  ground:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -GROUND_INSET, GROUND_INSET)
   -- It takes every click and has no handler for one: the buttons of the tracker lie below it, and a click on an item
   -- must not end a session.
   frame:EnableMouse(true)

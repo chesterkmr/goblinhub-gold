@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.3.1-alpha
+
+The colors of the bar in the tracker no longer get darker toward the left, where gold looked olive and gray almost black.
+
+- The list that opens when you point at a color has a solid background now. Before, the tracker behind it showed through, even its text.
+- With five sessions or fewer, the history showed them left of the middle. They're centered now.
+
+Coming from v0.3.0-alpha, `/reload` is enough. From anything older, restart the game. If your version is older than v0.2.0-alpha, do the steps under v0.2.0-alpha first, or you start without your sessions and settings.
+
+[How to install](https://github.com/chesterkmr/goldstacks#install), and where to [report a problem](https://github.com/chesterkmr/goldstacks#report-a-problem).
+
 ## v0.3.0-alpha
 
 The bar in the gold tracker now shows each rarity in its own color. Until now everything but your coins was one gray piece, so it looked as if only gray items counted. Your amounts were right all along.
@@ -15,8 +26,6 @@ The bar in the gold tracker now shows each rarity in its own color. Until now ev
 **Restart the game after the update, because `/reload` isn't enough.** Until you do, the tracker can be missing, and then nothing you loot is counted.
 
 Your sessions and settings from v0.2.0-alpha are kept. If your version is older, do the steps under v0.2.0-alpha first, or you start without them.
-
-[How to install](https://github.com/chesterkmr/goldstacks#install), and where to [report a problem](https://github.com/chesterkmr/goldstacks#report-a-problem).
 
 Auction prices: Pricing data from TradeSkillMaster (https://tradeskillmaster.com). GoldStacks is neither from TradeSkillMaster nor endorsed by it.
 

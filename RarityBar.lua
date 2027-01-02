@@ -17,9 +17,11 @@ local UNKNOWN_COLOR = { r = 0.24, g = 0.23, b = 0.21 } -- below the stripes
 -- Of the dark veil over all pieces but the one that the player points at, and how long it takes to come
 local VEIL_ALPHA, VEIL_SECONDS = 0.55, 0.15
 -- The filling of each piece. Not common-stat-bar-white, which ns.createBar takes by itself: its art gets nearly twice
--- as bright from left to right, and a status bar cuts its art off at its value, so a piece would be the darker the
--- further left it ends. This bar art of the game is made to be laid side by side, so it is as bright at every place:
--- github.com/Ketho/BlizzardInterfaceResources, branch "forever", Resources/AtlasInfo.lua, tilesHorizontally
+-- as bright from left to right (measured in the file, 8261163), and a status bar cuts its art off at its value, so a
+-- piece would be the darker the further left it ends. This bar art of the game is as bright at every place (measured in
+-- the file, 2139076) and made to be laid side by side. No file of the game's interface names it, and nobody has seen it
+-- in the game. It is known from a list of the client's atlases of build 71139: github.com/Ketho/
+-- BlizzardInterfaceResources, branch "forever", Resources/AtlasInfo.lua:6858, tilesHorizontally
 local FILLING = "UI-Frame-Bar-Fill-White"
 
 -- From the left: the keys of ns.getPieces. A rarity has its place whatever it is worth, so that the place tells it too.
@@ -68,9 +70,11 @@ end
 -- }
 function ns.createRarityBar(window)
   local barBox = window.barBox
+  -- nil if the client does not have the art after all: ns.createBar then takes its own, and the bar shows all the same.
+  local art = C_Texture.GetAtlasExists(FILLING) and FILLING or nil
   local parts, areas = {}, {}
   for index, key in ipairs(KEYS) do
-    local bar = ns.createBar(barBox, #KEYS + 1 - index, FILLING)
+    local bar = ns.createBar(barBox, #KEYS + 1 - index, art)
     bar:SetPoint("RIGHT", barBox, "RIGHT", -sizes.BAR_INSET, 0)
     local filling = bar:GetStatusBarTexture()
     local light = bar:CreateTexture(nil, "OVERLAY")

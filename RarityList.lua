@@ -25,7 +25,9 @@ local USUAL_SUM = 888888 -- in copper. There is always room for 88 of each coin.
 
 -- That of our windows, but nothing shines through: the rows of the tracker lie below.
 local GROUND = { 0.086, 0.082, 0.09 }
--- How far it stays inside the list, as the ground of the game's tooltips does: their border is a line from 2 to 3 in.
+-- How far it stays inside the list, as the ground of the game's tooltips does: Blizzard_SharedXML/Mainline/
+-- NineSliceLayouts.lua:267, build 71619, lays it 4 into corners of 7. Their border is a line from 2 to 3 in (measured
+-- in the files, 8070606 for top and bottom and 8070610 for the sides).
 local GROUND_INSET = 3
 
 -- Times in seconds
@@ -84,9 +86,10 @@ function ns.createRarityList(window, bar, getShown)
   local frame = CreateFrame("Frame", nil, window, "TooltipBackdropTemplate")
   frame:Hide()
   frame:SetFrameStrata("HIGH") -- above our other windows
-  -- The ground of the template cannot be made solid: its art, Tooltip-NineSlice-Center, has an alpha of 195 of 255,
-  -- and SetBackdropColor can only take from that. The art is dark too, and darkens every color. So it is not shown, and
-  -- ours lies below everything else, inside the border.
+  -- The ground of the template cannot be made solid: its art, Tooltip-NineSlice-Center, has an alpha of 195 of 255
+  -- (measured in the file, 8070608), and SetBackdropColor can only take from that. The art is dark too, about 50 of
+  -- 255 in the same file, and darkens every color. So it is not shown, and ours lies below everything else, inside the
+  -- border.
   frame:SetBackdropColor(0, 0, 0, 0)
   local ground = frame:CreateTexture(nil, "BACKGROUND", nil, -8)
   ground:SetColorTexture(unpack(GROUND))

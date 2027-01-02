@@ -28,9 +28,10 @@ local COLORS = {
 }
 local COIN_COLOR, UNKNOWN_COLOR, PAUSED = { 1, 0.8, 0 }, { 0.24, 0.23, 0.21 }, 0.45
 local VEIL = "0 0 0 0.55" -- over the pieces that step back
--- Of a piece. It is as bright at every place, which common-stat-bar-white is not: measured on the file of the game, it
--- has 44 % of its color at 5 % of its width and 82 % at 92 %.
-local EVEN_FILLING = "UI-Frame-Bar-Fill-White"
+-- Of a piece. It is as bright at every place, which common-stat-bar-white is not: measured in the file of the game,
+-- 8261163, that has 44 % of its color at 5 % of its width and 82 % at 92 %. A client without the first art gets a bar
+-- with the second.
+local EVEN_FILLING, PLAIN_FILLING = "UI-Frame-Bar-Fill-White", "common-stat-bar-white"
 
 -- The items of these tests by their numbers: rarity and price at a vendor
 local ITEMS = {
@@ -67,8 +68,10 @@ local copy = standIns.copy
 --   place: where the character is, as in standIns.places, Duskwood if left out
 --   screen: { width, height }, 1600 by 900 if left out
 --   items: more items by their numbers, as in ITEMS
+--   lacksBarArt: true if the client does not have the art of the pieces of the bar
 function standIns.newGoldGame(saved, arrival, options)
   options = options or {}
+  local filling = options.lacksBarArt and PLAIN_FILLING or EVEN_FILLING -- of every piece of the bar
   local game = { sounds = {}, asked = {}, unloaded = options.unloaded or {}, errors = {}, colors = copy(COLORS) }
   game.specialFrames, game.said = {}, {}
   do
@@ -212,7 +215,8 @@ function standIns.newGoldGame(saved, arrival, options)
   historyGlobals, game.box, boxes = standIns.newHistoryGlobals(createFrame, game)
   for _, more in ipairs({
     historyGlobals, standIns.newOptionsGlobals(game, createFrame, uiParent),
-    standIns.newGoldGlobals(), tooltipGlobals, tsmGlobals, standIns.texts.English, options.texts or {},
+    standIns.newGoldGlobals(options.lacksBarArt), tooltipGlobals, tsmGlobals, standIns.texts.English,
+    options.texts or {},
   }) do
     for name, value in pairs(more) do globals[name] = value end
   end
@@ -496,7 +500,7 @@ function standIns.newGoldGame(saved, arrival, options)
       expectEqual("the color of " .. NAMES[index], bar.barColor, describe(color, getBrightness(NAMES[index])))
       -- A piece is a part cut out of its art, wherever that is. So only with an art that is the same from left to right
       -- does it show its own color and no shade of it.
-      expectEqual("the filling of " .. NAMES[index], bar.fillingArt, EVEN_FILLING)
+      expectEqual("the filling of " .. NAMES[index], bar.fillingArt, filling)
       local left, right = endsOf(bar.filling)
       expectNear("where the bar begins", left, 0)
       assert(bar.filling.mask == barBox.mask and right <= barWidth + 1e-6, "a bar beyond its box: " .. NAMES[index])

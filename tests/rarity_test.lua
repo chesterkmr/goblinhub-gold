@@ -69,6 +69,14 @@ do
   end
 end
 
+do -- a client without the art of the pieces: they are all there, with the plain white bar of the game
+  local game = start({ lacksBarArt = true })
+  game.lootCoins(50 * SILVER)
+  game.loot(JAW)
+  game.loot(SWORD)
+  expectEqual("coins, a gray item and a blue one", game.settle(), "Coins 108.0, Poor 151.2, Rare 216.0")
+end
+
 do -- as many as there are, whatever comes first
   for _ = 1, 20 do
     local game, left = start(), { JAW, CLOTH, BELT, SWORD, STAFF, CROWN, "coins" }

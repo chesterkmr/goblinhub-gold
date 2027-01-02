@@ -28,6 +28,7 @@ read_globals = {
   "BreakUpLargeNumbers",
   "C_AddOns",
   "C_Item",
+  "C_Texture",
   "C_Timer",
   "CANCEL",
   "ChatFrameUtil",

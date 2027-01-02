@@ -8,12 +8,20 @@ local standIns = ...
 
 -- Everything of the game that only the gold tracker needs, for the globals of a test: the words for a length of time,
 -- two of the list of loot, for an item that no vendor buys and for one that is still loading, that of the button which
--- leads back from a saved session, and the rarities.
-function standIns.newGoldGlobals()
+-- leads back from a saved session, and the rarities. And whether the client has the art of the bar by rarity.
+-- lacksBarArt: true for a client that does not have it
+function standIns.newGoldGlobals(lacksBarArt)
   local globals = {
     HOURS_ABBR = "%d |4Hr:Hr;", MINUTES_ABBR = "%d |4Min:Min;", TIME_UNIT_DELIMITER = " ",
     LESS_THAN_ONE_MINUTE = "< 1 minute", ITEM_UNSELLABLE = "No sell price", SEARCH_LOADING_TEXT = "Loading...",
     BACK = "Back",
+    -- Not seen in the game
+    C_Texture = {
+      GetAtlasExists = function(atlas)
+        assert(atlas == "UI-Frame-Bar-Fill-White", "the addon asks for another atlas: " .. tostring(atlas))
+        return not lacksBarArt
+      end,
+    },
   }
   for index, name in ipairs({ "Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Artifact", "Heirloom",
     "WoW Token" }) do
